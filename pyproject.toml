@@ -1,0 +1,12 @@
+[project]
+name = "chat-trace-dashboard"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pandas>=2.2.0",
+    "plotly>=5.22.0",
+    "requests>=2.32.0",
+    "streamlit>=1.36.0",
+]
