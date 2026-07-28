@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -175,7 +176,8 @@ class LangfuseClient:
 
     def get_observations(self, trace_id: str) -> list[dict[str, Any]]:
         attempts = [
-            ("/observations", {"traceId": trace_id, "fields": "core,basic,usage", "limit": PAGE_SIZE}),
+            ("/observations", {"traceId": trace_id, "fields": "core,basic,usage,io", "limit": PAGE_SIZE}),
+            ("/observations", {"traceId": trace_id, "limit": PAGE_SIZE}),
             ("/observations", {"trace_id": trace_id, "limit": PAGE_SIZE}),
         ]
         last_error: LangfuseApiError | None = None
@@ -263,6 +265,8 @@ def normalize_trace(item: dict[str, Any]) -> dict[str, Any]:
         "level": str(first_value(item, "level", "status") or "DEFAULT"),
         "cost": numeric(first_value(item, "totalCost", "costDetails.total", "calculatedTotalCost")),
         "tokens": int(numeric(first_value(item, "usage.total", "usageDetails.total", "totalTokens"))),
+        "input": first_value(item, "input"),
+        "output": first_value(item, "output"),
         "raw": item,
     }
 
@@ -416,11 +420,135 @@ def render_session_detail(
     traces_df: pd.DataFrame,
     observations_df: pd.DataFrame,
 ) -> None:
-    st.subheader("Chat Execution")
+    st.subheader("Selected Chat")
     if traces_df.empty:
         st.info("No traces found for this session.")
         return
 
+    conversation_tab, timeline_tab = st.tabs(["Conversation", "Execution timeline"])
+    with conversation_tab:
+        render_conversation(traces_df, observations_df)
+    with timeline_tab:
+        render_execution_timeline(traces_df, observations_df)
+
+
+def render_conversation(
+    traces_df: pd.DataFrame,
+    observations_df: pd.DataFrame,
+) -> None:
+    turns = traces_df.sort_values("timestamp").to_dict("records")
+    rendered_any = False
+
+    for trace in turns:
+        trace_obs = observations_df[observations_df["trace_id"] == trace["id"]]
+        trace_obs = trace_obs.sort_values("timestamp")
+
+        messages = extract_messages(trace.get("input"), trace.get("output"))
+        if not messages:
+            model_obs = trace_obs[trace_obs["type"] == "model"]
+            for observation in model_obs.to_dict("records"):
+                messages.extend(extract_messages(observation.get("input"), observation.get("output")))
+
+        if not messages:
+            continue
+
+        rendered_any = True
+        st.markdown(
+            f'<div class="turn-label">{escape_html(str(trace["name"]))} · {format_dt(trace["timestamp"])}</div>',
+            unsafe_allow_html=True,
+        )
+        for message in messages:
+            render_bubble(message)
+        render_turn_meta(trace, trace_obs)
+
+    if not rendered_any:
+        st.info(
+            "No message content found on these traces. "
+            "Open the Execution timeline tab, or fetch with input/output enabled."
+        )
+
+
+def render_bubble(message: dict[str, str]) -> None:
+    role = message["role"].lower()
+    if role in {"user", "human", "customer"}:
+        side, label = "user", "User"
+    elif role in {"assistant", "ai", "model", "bot"}:
+        side, label = "assistant", "Assistant"
+    elif role in {"system", "developer"}:
+        side, label = "system", "System"
+    elif role in {"tool", "function"}:
+        side, label = "system", "Tool"
+    else:
+        side, label = "assistant", message["role"].title() or "Message"
+
+    content = message["content"].strip()
+    if not content:
+        return
+
+    st.markdown(
+        f"""
+        <div class="chat-row {side}">
+          <div class="chat-bubble {side}">
+            <div class="chat-role">{escape_html(label)}</div>
+            <div class="chat-content">{escape_html(content)}</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_turn_meta(trace: dict[str, Any], trace_obs: pd.DataFrame) -> None:
+    if trace_obs.empty:
+        return
+
+    model_obs = trace_obs[trace_obs["type"] == "model"].to_dict("records")
+    tool_obs = trace_obs[trace_obs["type"] == "tool"].to_dict("records")
+
+    summary = []
+    if tool_obs:
+        summary.append(f"{len(tool_obs)} tool call{'s' if len(tool_obs) != 1 else ''}")
+    if model_obs:
+        summary.append(f"{len(model_obs)} model call{'s' if len(model_obs) != 1 else ''}")
+    summary.append(f"{trace['latency_s']:.2f}s")
+    if trace["cost"]:
+        summary.append(f"${trace['cost']:.5f}")
+
+    with st.expander("Turn details · " + " · ".join(summary)):
+        if tool_obs:
+            st.caption("Tool calls")
+            for observation in tool_obs:
+                detail = [observation["name"], f"{observation['latency_s']:.2f}s"]
+                if observation["cost"]:
+                    detail.append(f"${observation['cost']:.5f}")
+                st.markdown(f"**{escape_html(' · '.join(str(d) for d in detail))}**")
+                render_io(observation.get("input"), observation.get("output"))
+
+        if model_obs:
+            st.caption("Model calls")
+            for observation in model_obs:
+                detail = [observation["model"] or observation["name"]]
+                if observation["tokens"]:
+                    detail.append(f"{observation['tokens']:,} tokens")
+                if observation["cost"]:
+                    detail.append(f"${observation['cost']:.5f}")
+                detail.append(f"{observation['latency_s']:.2f}s")
+                st.markdown(f"**{escape_html(' · '.join(str(d) for d in detail))}**")
+
+
+def render_io(input_value: Any, output_value: Any) -> None:
+    if input_value not in (None, "", {}, []):
+        st.caption("input")
+        st.json(input_value, expanded=False)
+    if output_value not in (None, "", {}, []):
+        st.caption("output")
+        st.json(output_value, expanded=False)
+
+
+def render_execution_timeline(
+    traces_df: pd.DataFrame,
+    observations_df: pd.DataFrame,
+) -> None:
     trace_options = traces_df.sort_values("timestamp")["id"].tolist()
     trace_id = st.selectbox(
         "Trace",
@@ -532,6 +660,62 @@ def first_value(source: dict[str, Any], *paths: str) -> Any:
         if current not in (None, ""):
             return current
     return None
+
+
+def extract_messages(input_value: Any, output_value: Any) -> list[dict[str, str]]:
+    messages = parse_messages(input_value, "user")
+    messages.extend(parse_messages(output_value, "assistant"))
+    return messages
+
+
+def parse_messages(value: Any, default_role: str) -> list[dict[str, str]]:
+    if value is None or value == "" or value == {} or value == []:
+        return []
+
+    if isinstance(value, str):
+        return [{"role": default_role, "content": value}]
+
+    if isinstance(value, list):
+        messages: list[dict[str, str]] = []
+        for item in value:
+            messages.extend(parse_messages(item, default_role))
+        return messages
+
+    if isinstance(value, dict):
+        if isinstance(value.get("messages"), list):
+            return parse_messages(value["messages"], default_role)
+
+        if isinstance(value.get("choices"), list):
+            messages = []
+            for choice in value["choices"]:
+                if isinstance(choice, dict) and isinstance(choice.get("message"), dict):
+                    messages.extend(parse_messages(choice["message"], "assistant"))
+            if messages:
+                return messages
+
+        content = value.get("content", value.get("text"))
+        if content is None:
+            content = json.dumps(value, ensure_ascii=False, indent=2)
+        role = value.get("role") or default_role
+        return [{"role": str(role), "content": stringify_content(content)}]
+
+    return [{"role": default_role, "content": str(value)}]
+
+
+def stringify_content(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for part in content:
+            if isinstance(part, dict):
+                parts.append(str(part.get("text") or part.get("content") or json.dumps(part, ensure_ascii=False)))
+            else:
+                parts.append(str(part))
+        return "\n".join(parts)
+    if isinstance(content, dict):
+        return str(content.get("text") or json.dumps(content, ensure_ascii=False, indent=2))
+    return str(content)
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -702,6 +886,58 @@ def inject_css() -> None:
           border-radius: 8px;
           padding: 10px;
         }
+        .turn-label {
+          color: var(--muted);
+          font-size: .76rem;
+          font-weight: 700;
+          letter-spacing: .05em;
+          text-transform: uppercase;
+          margin: 18px 0 4px;
+        }
+        .chat-row {
+          display: flex;
+          margin: 6px 0;
+        }
+        .chat-row.user {
+          justify-content: flex-end;
+        }
+        .chat-row.assistant, .chat-row.system {
+          justify-content: flex-start;
+        }
+        .chat-bubble {
+          border: 1px solid rgba(255,255,255,.08);
+          border-radius: 14px;
+          max-width: 78%;
+          padding: 10px 14px;
+        }
+        .chat-bubble.user {
+          background: rgba(100, 210, 255, .14);
+          border-color: rgba(100, 210, 255, .35);
+          border-bottom-right-radius: 4px;
+        }
+        .chat-bubble.assistant {
+          background: rgba(21, 28, 36, .92);
+          border-bottom-left-radius: 4px;
+        }
+        .chat-bubble.system {
+          background: rgba(179, 157, 219, .12);
+          border-color: rgba(179, 157, 219, .3);
+        }
+        .chat-role {
+          color: var(--muted);
+          font-size: .68rem;
+          font-weight: 700;
+          letter-spacing: .06em;
+          text-transform: uppercase;
+          margin-bottom: 4px;
+        }
+        .chat-content {
+          color: var(--text);
+          font-size: .92rem;
+          line-height: 1.5;
+          white-space: pre-wrap;
+          word-break: break-word;
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -731,22 +967,61 @@ def demo_payload() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dic
         },
     ]
     traces = [
-        demo_trace("tr-onboard-1", "sess-onboarding", "Collect requirements", now - timedelta(hours=4), 2.4, 0.0062, 2480),
-        demo_trace("tr-onboard-2", "sess-onboarding", "Generate setup checklist", now - timedelta(hours=3, minutes=54), 4.9, 0.0191, 7120),
-        demo_trace("tr-analytics-1", "sess-analytics", "Query monthly revenue", now - timedelta(days=1, hours=2), 6.1, 0.0142, 5311),
-        demo_trace("tr-support-1", "sess-support", "Classify issue", now - timedelta(days=2, hours=5), 1.8, 0.0035, 1203),
-        demo_trace("tr-support-2", "sess-support", "Draft resolution", now - timedelta(days=2, hours=4, minutes=52), 7.2, 0.0222, 8500),
+        demo_trace(
+            "tr-onboard-1", "sess-onboarding", "Collect requirements", now - timedelta(hours=4), 2.4, 0.0062, 2480,
+            "Hi, I'd like to set up the analytics dashboard for my team.",
+            "Happy to help! How many people are on the team, and which areas do they work in?",
+        ),
+        demo_trace(
+            "tr-onboard-2", "sess-onboarding", "Generate setup checklist", now - timedelta(hours=3, minutes=54), 4.9, 0.0191, 7120,
+            "We're 12 people, mostly marketing with a couple of analysts.",
+            "Great. I've created your workspace and emailed a setup checklist: 1) invite the 12 members, "
+            "2) connect your data source, 3) pick the marketing dashboard template. Want me to pre-fill the invites?",
+        ),
+        demo_trace(
+            "tr-analytics-1", "sess-analytics", "Query monthly revenue", now - timedelta(days=1, hours=2), 6.1, 0.0142, 5311,
+            "What was our revenue last month and how does it compare to the month before?",
+            "Last month's revenue was $128,400, up 9.2% from $117,600 the previous month. The growth was driven "
+            "mostly by the enterprise tier. Want a chart of the trend?",
+        ),
+        demo_trace(
+            "tr-support-1", "sess-support", "Classify issue", now - timedelta(days=2, hours=5), 1.8, 0.0035, 1203,
+            "I was charged twice for my subscription this month and need a refund.",
+            "I'm sorry about that. I can see two charges on your account — let me check the details and sort out a refund.",
+        ),
+        demo_trace(
+            "tr-support-2", "sess-support", "Draft resolution", now - timedelta(days=2, hours=4, minutes=52), 7.2, 0.0222, 8500,
+            "Yes please, the duplicate charge was on the 3rd.",
+            "Confirmed the duplicate charge from the 3rd. I've issued a refund of $49.00 (3-5 business days) and "
+            "escalated the billing glitch to our team so it doesn't recur. Anything else I can help with?",
+        ),
     ]
     observations = [
         demo_obs("obs-1", "tr-onboard-1", "system prompt", "SPAN", now - timedelta(hours=4), 0.08),
         demo_obs("obs-2", "tr-onboard-1", "requirements extraction", "GENERATION", now - timedelta(hours=4, seconds=-1), 1.6, "gpt-4.1-mini", 1580, 0.0041),
-        demo_obs("obs-3", "tr-onboard-1", "crm_lookup", "TOOL", now - timedelta(hours=4, seconds=-2), 0.42),
+        demo_obs(
+            "obs-3", "tr-onboard-1", "crm_lookup", "TOOL", now - timedelta(hours=4, seconds=-2), 0.42,
+            tool_input={"email": "maya@example.com"},
+            tool_output={"account": "acme-co", "plan": "team", "seats": 12},
+        ),
         demo_obs("obs-4", "tr-onboard-2", "plan generation", "GENERATION", now - timedelta(hours=3, minutes=54), 3.9, "claude-3-5-sonnet", 6120, 0.0168),
-        demo_obs("obs-5", "tr-onboard-2", "send_email", "TOOL", now - timedelta(hours=3, minutes=53), 0.74),
-        demo_obs("obs-6", "tr-analytics-1", "sql_query", "TOOL", now - timedelta(days=1, hours=2), 2.8),
+        demo_obs(
+            "obs-5", "tr-onboard-2", "send_email", "TOOL", now - timedelta(hours=3, minutes=53), 0.74,
+            tool_input={"to": "maya@example.com", "subject": "Your setup checklist"},
+            tool_output={"status": "sent", "messageId": "msg_8841"},
+        ),
+        demo_obs(
+            "obs-6", "tr-analytics-1", "sql_query", "TOOL", now - timedelta(days=1, hours=2), 2.8,
+            tool_input={"sql": "SELECT month, SUM(amount) FROM revenue GROUP BY month ORDER BY month DESC LIMIT 2"},
+            tool_output=[{"month": "2026-05", "total": 128400}, {"month": "2026-04", "total": 117600}],
+        ),
         demo_obs("obs-7", "tr-analytics-1", "chart reasoning", "GENERATION", now - timedelta(days=1, hours=1, minutes=59), 2.5, "gpt-4.1", 5110, 0.0137),
         demo_obs("obs-8", "tr-support-1", "intent classifier", "GENERATION", now - timedelta(days=2, hours=5), 1.2, "gpt-4.1-mini", 1203, 0.0035),
-        demo_obs("obs-9", "tr-support-2", "knowledge_search", "TOOL", now - timedelta(days=2, hours=4, minutes=52), 1.1),
+        demo_obs(
+            "obs-9", "tr-support-2", "knowledge_search", "TOOL", now - timedelta(days=2, hours=4, minutes=52), 1.1,
+            tool_input={"query": "duplicate charge refund policy"},
+            tool_output={"article": "kb-204", "title": "Refunding duplicate charges"},
+        ),
         demo_obs("obs-10", "tr-support-2", "resolution draft", "GENERATION", now - timedelta(days=2, hours=4, minutes=51), 5.6, "claude-3-5-sonnet", 8500, 0.0222),
         demo_obs("obs-11", "tr-support-2", "handoff event", "EVENT", now - timedelta(days=2, hours=4, minutes=50), 0.01),
     ]
@@ -761,8 +1036,10 @@ def demo_trace(
     latency: float,
     cost: float,
     tokens: int,
+    user_message: str = "",
+    assistant_message: str = "",
 ) -> dict[str, Any]:
-    return {
+    trace: dict[str, Any] = {
         "id": trace_id,
         "sessionId": session_id,
         "name": name,
@@ -771,6 +1048,11 @@ def demo_trace(
         "totalCost": cost,
         "usage": {"total": tokens},
     }
+    if user_message:
+        trace["input"] = {"messages": [{"role": "user", "content": user_message}]}
+    if assistant_message:
+        trace["output"] = {"role": "assistant", "content": assistant_message}
+    return trace
 
 
 def demo_obs(
@@ -783,6 +1065,8 @@ def demo_obs(
     model: str = "",
     tokens: int = 0,
     cost: float = 0,
+    tool_input: Any = None,
+    tool_output: Any = None,
 ) -> dict[str, Any]:
     item: dict[str, Any] = {
         "id": observation_id,
@@ -798,6 +1082,10 @@ def demo_obs(
         item["model"] = model
     if obs_type == "TOOL":
         item["metadata"] = {"toolName": name}
+    if tool_input is not None:
+        item["input"] = tool_input
+    if tool_output is not None:
+        item["output"] = tool_output
     return item
 
 
