@@ -40,6 +40,40 @@ uv run pytest
 Tests cover normalization and message parsing without requiring Langfuse
 credentials.
 
+## Container Image
+
+The app can be built as an OpenShift-compatible container image. The image runs
+Streamlit on port `8501` and expects Langfuse configuration from runtime
+environment variables, not from values baked into the image.
+
+Build locally with Docker or Podman:
+
+```bash
+docker build -t chat-trace-dashboard:local .
+docker run --rm -p 8501:8501 --env-file .env chat-trace-dashboard:local
+```
+
+In the internal GitLab mirror, `.gitlab-ci.yml` builds the image with Kaniko and
+pushes it to capquay. Configure these GitLab CI/CD variables in the mirrored
+project:
+
+```text
+CAPQUAY_REGISTRY=capquay.example.internal
+CAPQUAY_IMAGE=capquay.example.internal/team/chat-trace-dashboard
+CAPQUAY_USERNAME=<robot-or-service-account>
+CAPQUAY_PASSWORD=<secret-token>
+```
+
+`CAPQUAY_PASSWORD` should be masked and protected. The pipeline publishes the
+commit hash tag as `$CAPQUAY_IMAGE:$CI_COMMIT_SHA`; Git tag pipelines also push
+`$CAPQUAY_IMAGE:$CI_COMMIT_TAG`.
+
+The chatbot framework should deploy the capquay image into its OpenShift
+namespace and inject `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, and
+`LANGFUSE_SECRET_KEY` from an OpenShift Secret. See
+`deploy/openshift-deployment.example.yaml` for a minimal deployment and service
+example.
+
 ## Connect to Langfuse
 
 Provide connection details through environment variables or a local `.env` file. Copy `.env.example` to `.env` and set:
