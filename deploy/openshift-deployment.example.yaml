@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: dashboard
-          image: capquay.example.internal/team/chat-trace-dashboard:COMMIT_SHA
+          image: ghcr.io/illuminate97/chat-trace-dashboard:COMMIT_SHA
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -42,9 +42,33 @@ credentials.
 
 ## Container Image
 
-The app can be built as an OpenShift-compatible container image. The image runs
-Streamlit on port `8501` and expects Langfuse configuration from runtime
-environment variables, not from values baked into the image.
+GitHub Actions builds an OpenShift-compatible container image and publishes it to
+GitHub Container Registry. The image runs Streamlit on port `8501` and expects
+Langfuse configuration from runtime environment variables, not from values baked
+into the image.
+
+Pull the image from GitHub Container Registry:
+
+```bash
+docker pull ghcr.io/illuminate97/chat-trace-dashboard:<commit-sha>
+```
+
+Pushes to `main` or `master` publish a commit hash tag. Git tags such as
+`v0.1.0` also publish a matching version tag:
+
+```text
+ghcr.io/illuminate97/chat-trace-dashboard:<commit-sha>
+ghcr.io/illuminate97/chat-trace-dashboard:v0.1.0
+```
+
+In a GitLab CI job, reference the published image directly:
+
+```yaml
+dashboard-smoke:
+  image: ghcr.io/illuminate97/chat-trace-dashboard:<commit-sha>
+  script:
+    - streamlit --version
+```
 
 Build locally with Docker or Podman:
 
@@ -53,24 +77,13 @@ docker build -t chat-trace-dashboard:local .
 docker run --rm -p 8501:8501 --env-file .env chat-trace-dashboard:local
 ```
 
-In the internal GitLab mirror, `.gitlab-ci.yml` builds the image with Kaniko and
-pushes it to capquay. Configure these GitLab CI/CD variables in the mirrored
-project:
+Your chatbot framework GitLab pipeline or OpenShift deployment can pull the GHCR
+image directly if the internal network allows access to `ghcr.io`. For private
+GitHub packages, configure a GitHub token as a GitLab CI/CD variable or
+OpenShift image pull secret. Public packages can be pulled without credentials.
 
-```text
-CAPQUAY_REGISTRY=capquay.example.internal
-CAPQUAY_IMAGE=capquay.example.internal/team/chat-trace-dashboard
-CAPQUAY_USERNAME=<robot-or-service-account>
-CAPQUAY_PASSWORD=<secret-token>
-```
-
-`CAPQUAY_PASSWORD` should be masked and protected. The pipeline publishes the
-commit hash tag as `$CAPQUAY_IMAGE:$CI_COMMIT_SHA`; Git tag pipelines also push
-`$CAPQUAY_IMAGE:$CI_COMMIT_TAG`.
-
-The chatbot framework should deploy the capquay image into its OpenShift
-namespace and inject `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`, and
-`LANGFUSE_SECRET_KEY` from an OpenShift Secret. See
+The chatbot framework should inject `LANGFUSE_BASE_URL`, `LANGFUSE_PUBLIC_KEY`,
+and `LANGFUSE_SECRET_KEY` from an OpenShift Secret. See
 `deploy/openshift-deployment.example.yaml` for a minimal deployment and service
 example.
 
