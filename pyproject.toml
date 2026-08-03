@@ -1,12 +1,20 @@
 [project]
 name = "chat-trace-dashboard"
 version = "0.1.0"
-description = "Add your description here"
+description = "A structured Streamlit dashboard for exploring Langfuse chat sessions"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "jupyter>=1.1.1",
+    "langfuse>=4.14.2",
     "pandas>=2.2.0",
     "plotly>=5.22.0",
-    "requests>=2.32.0",
+    "python-dotenv>=1.2.2",
     "streamlit>=1.36.0",
+    "truststore>=0.10.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
 ]

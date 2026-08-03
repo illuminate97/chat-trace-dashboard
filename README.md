@@ -1,75 +1,70 @@
 # Chat Trace Dashboard
 
-A Streamlit POC for exploring Langfuse chat sessions as visual trace dashboards.
+A structured Streamlit dashboard for exploring Langfuse chat sessions, usage,
+and agent execution.
 
 ## What It Shows
 
-- All Langfuse sessions as chats.
-- Traces for the selected chat.
-- A **Conversation** view that reconstructs each session as speech bubbles
-  (user vs. assistant), with a per-turn "Turn details" expander showing which
-  tools the agent called (args/result), model calls, tokens, cost, and latency.
-- An **Execution timeline** view of observations/spans/generations/tool calls.
-- Cost, token, latency, model usage, and tool usage summaries.
-- Demo data mode so the UI can be explored without Langfuse credentials.
+- **Chats** as the default page, showing every session trace as a user/assistant chat turn.
+- A dedicated internal **Trace Details** page for each turn, with a readable execution timeline and expandable technical data.
+- An **Overview** with workspace activity and selected-chat metrics.
+- Conversation, token, cost, model, tool, and latency insights.
+- A **Chat Details** view with speech bubbles and per-turn metadata.
+- An execution timeline with raw trace and observation JSON.
+- A **Starter Prompts** page for creating and revising Langfuse chat prompts.
 
-## Demo run (no credentials)
+## Run Locally
 
-The app ships with demo data, so you can explore every view — including the
-Conversation speech bubbles — without connecting to Langfuse.
+Use Python 3.10 or newer:
 
 ```bash
+uv sync
 uv run streamlit run main.py
 ```
 
-`Use demo data` is on by default. Open the **Selected Chat** section and switch
-to the **Conversation** tab to see the rendered chat plus per-turn tool/model
-metadata.
+Use **Chats** for the canonical conversation, **Overview** for analytics, and the secondary execution tab for trace details.
 
-If you prefer pip over uv:
+If you prefer pip:
 
 ```bash
 pip install -e .
 streamlit run main.py
 ```
 
-## Test against a self-hosted Langfuse instance
+## Tests
 
-There is no dedicated "conversation API" in Langfuse — message content lives in
-the `input`/`output` of traces and observations, served by the standard
-`/api/public/...` endpoints. These are identical on Langfuse Cloud and
-self-hosted, so the Conversation view works against a self-hosted instance with
-no special configuration.
+```bash
+uv run pytest
+```
 
-1. Provide your instance host and API keys, either via environment variables:
+Tests cover normalization and message parsing without requiring Langfuse
+credentials.
 
-   ```bash
-   export LANGFUSE_HOST="https://langfuse.your-company.internal"
-   export LANGFUSE_PUBLIC_KEY="pk-lf-..."
-   export LANGFUSE_SECRET_KEY="sk-lf-..."
-   uv run streamlit run main.py
-   ```
+## Connect to Langfuse
 
-   ...or by typing them into the sidebar after launching.
+Provide connection details through environment variables or a local `.env` file. Copy `.env.example` to `.env` and set:
 
-2. In the sidebar, turn off `Use demo data` and click `Fetch sessions`.
-3. Pick a session, then open the **Conversation** tab.
+```dotenv
+LANGFUSE_BASE_URL=https://langfuse.your-company.internal
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+```
 
-Notes for live data:
+Then start the dashboard with `uv run streamlit run main.py`. Real `.env` files are ignored by Git, and existing process environment variables take precedence over values in `.env`.
 
-- The observations fetch requests the `io` field so message and tool-call
-  content is populated.
-- Some self-hosted versions truncate `input`/`output` on the trace *list*
-  endpoint. When that happens the Conversation view falls back to
-  reconstructing messages from each turn's model observations, so bubbles still
-  render.
-- If a session was logged without any message `input`/`output`, the
-  Conversation tab shows a hint and the **Execution timeline** tab still works.
-  The raw trace/observation JSON is available in the timeline tab's expanders
-  for debugging shape mismatches.
+When the environment variables are configured, the dashboard connects on startup. The sidebar shows the active host and provides a refresh action, but never accepts or displays API keys. The deprecated `LANGFUSE_HOST` variable remains accepted by the SDK for compatibility.
 
-## Notes
+The app uses the Langfuse Python SDK's generated `api` namespace. It treats one
+Langfuse session as one chat and each embedded trace as one chat turn. Sessions
+are loaded with `api.sessions.list` and `api.sessions.get`; full trace details
+are loaded with `api.trace.get` only when needed. Conversation content comes
+from each trace's `input` and `output`. The trace page includes observations,
+scores, usage, cost, metadata, and raw data returned by the SDK.
 
-The app uses the Langfuse public API with Basic Auth (public key as username,
-secret key as password). It expects each chat to be represented by a Langfuse
-session and fetches traces plus observations for that session.
+Starter prompts use the reserved `starter/<label>` naming convention. The PoC stores one `user` chat message. Creating or editing uses the Langfuse SDK; editing the same name creates an immutable new version and moves Langfuse's automatic `latest` label to it.
+
+## Structure
+
+The thin `main.py` entry point delegates to `chat_trace_dashboard/`, where data
+access, transforms, application flow, and views are separated for easier reuse
+in another repository.
