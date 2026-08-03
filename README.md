@@ -43,9 +43,10 @@ credentials.
 ## Container Image
 
 GitHub Actions builds an OpenShift-compatible container image and publishes it to
-GitHub Container Registry. The image runs Streamlit on port `8501` and expects
-Langfuse configuration from runtime environment variables, not from values baked
-into the image.
+GitHub Container Registry. The image runs Streamlit directly from the installed
+virtual environment on port `8501`, so `uv` is not used at container runtime.
+Langfuse configuration comes from runtime environment variables, not from values
+baked into the image.
 
 Pull the image from GitHub Container Registry:
 
