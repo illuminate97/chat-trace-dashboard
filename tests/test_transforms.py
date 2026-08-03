@@ -4,9 +4,20 @@ from chat_trace_dashboard.transforms import (
     extract_messages,
     normalize_observation,
     normalize_payload,
+    normalize_session,
     normalize_trace,
     parse_messages,
 )
+
+
+def test_normalize_session_accepts_snake_case_sdk_timestamp() -> None:
+    session = normalize_session({"id": "session-1", "created_at": "2026-07-28T08:00:00Z"})
+    assert session["created_at"] == datetime(2026, 7, 28, 8, tzinfo=timezone.utc)
+
+
+def test_normalize_trace_does_not_use_payload_as_its_name() -> None:
+    trace = normalize_trace({"id": "trace-1", "input": {"question": "Hello"}})
+    assert trace["name"] == "Chat turn"
 
 
 def test_normalize_payload_links_observation_to_trace_session() -> None:

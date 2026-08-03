@@ -89,12 +89,22 @@ def inject_css() -> None:
           padding: .55rem;
         }
         .trace-card {
-          align-items: center;
+          align-items: flex-start;
           display: flex;
           justify-content: space-between;
           gap: 1rem;
           margin: .6rem 0 1rem;
           padding: .9rem 1rem;
+        }
+        .trace-number {
+          background: rgba(96, 165, 250, .14);
+          border: 1px solid rgba(96, 165, 250, .28);
+          border-radius: 999px;
+          color: #bfdbfe;
+          display: inline-block;
+          font-size: .72rem;
+          font-weight: 700;
+          padding: .2rem .55rem;
         }
         .step-row {
           display: grid;
@@ -284,35 +294,38 @@ def render_session_turns(session: dict[str, Any], trace_page: Any) -> None:
         f"started {format_dt(session.get('created_at'))}"
     )
     section_heading("Selected chat", title, description)
-    summary = st.columns(2)
+    summary = st.columns(3)
     summary[0].metric("Chat turns", f"{len(traces):,}")
-    summary[1].metric("Session ID", session["id"])
+    summary[1].metric("Started", format_dt(session.get("created_at")))
+    summary[2].metric("Environment", session.get("environment") or "default")
+    st.caption(f"Session ID · {session['id']}")
 
     if not traces:
         st.info("No chat turns were recorded for this session.")
         return
 
-    st.markdown("### Conversation")
-    st.caption("The conversation is shown on the left. Open any turn on the right to inspect how it ran.")
+    st.markdown("### Conversation turns")
+    st.caption("Each turn is one Langfuse trace. Open it to inspect model calls, tools, timing, and raw data.")
     for position, trace in enumerate(traces, start=1):
-        content_column, link_column = st.columns([5, 1.25], vertical_alignment="top")
-        with content_column:
-            with st.container(border=True):
-                st.caption(f"Turn {position} | {format_dt(trace.get('timestamp'))}")
-                render_trace_messages(trace)
-        with link_column:
-            st.caption(str(trace.get("name") or "Chat turn"))
-            st.page_link(
-                trace_page,
-                label="View trace ->",
-                icon=":material/search:",
-                width="stretch",
-                query_params={
-                    "trace_id": trace["id"],
-                    "session_id": session["id"],
-                },
-            )
-            st.caption(f"ID {trace['id'][:10]}...")
+        with st.container(border=True):
+            heading, action = st.columns([5, 1.35], vertical_alignment="center")
+            with heading:
+                st.markdown(
+                    f'<span class="trace-number">Turn {position}</span>&nbsp;&nbsp;'
+                    f'<strong>{escape(str(trace.get("name") or "Chat turn"))}</strong>',
+                    unsafe_allow_html=True,
+                )
+                st.caption(f"{format_dt(trace.get('timestamp'))} · Trace {trace['id'][:10]}…")
+            with action:
+                st.page_link(
+                    trace_page,
+                    label="Inspect execution",
+                    icon=":material/account_tree:",
+                    width="stretch",
+                    query_params={"trace_id": trace["id"], "session_id": session["id"]},
+                )
+            st.divider()
+            render_trace_messages(trace)
 
 
 def render_trace_messages(trace: dict[str, Any]) -> None:

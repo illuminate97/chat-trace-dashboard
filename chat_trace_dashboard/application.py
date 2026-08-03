@@ -182,23 +182,32 @@ def render_session_selector(sessions: list[dict[str, Any]]) -> str:
     requested = query_value("session_id")
     index = ids.index(requested) if requested in session_map else 0
     st.sidebar.divider()
-    st.sidebar.subheader("Selected chat")
+    st.sidebar.subheader("Conversation")
+    st.sidebar.caption("Choose a Langfuse session to inspect its messages, traces, and metrics.")
     selected_id = st.sidebar.selectbox(
         "Session",
         ids,
         index=index,
         format_func=lambda value: session_label(session_map[value]),
-        label_visibility="collapsed",
+        help="A session groups all traces that belong to one conversation.",
     )
+    selected = session_map[str(selected_id)]
+    st.sidebar.caption(f"Session `{selected['id']}`  \nStarted {session_date_label(selected.get('created_at'))}")
     st.query_params["session_id"] = selected_id
     return str(selected_id)
 
 
 def session_label(session: dict[str, Any]) -> str:
     created = session.get("created_at")
-    date_label = created.strftime("%d %b %Y, %H:%M") if created else "Unknown date"
+    date_label = session_date_label(created)
     environment = session.get("environment") or "default"
     return f"{date_label} | {environment} | {session['id'][:8]}"
+
+
+def session_date_label(created: Any) -> str:
+    if not created:
+        return "Date unavailable"
+    return created.astimezone().strftime("%d %b %Y, %H:%M")
 
 
 def query_value(name: str) -> str:

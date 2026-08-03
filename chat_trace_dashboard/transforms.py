@@ -28,7 +28,12 @@ def normalize_session(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": session_id,
         "name": str(first_value(item, "name", "userId", "user_id") or session_id),
-        "created_at": parse_time(first_value(item, "createdAt", "startedAt", "startTime", "timestamp")),
+        "created_at": parse_time(
+            first_value(
+                item, "createdAt", "created_at", "startedAt", "started_at",
+                "startTime", "start_time", "timestamp", "updatedAt", "updated_at",
+            )
+        ),
         "user_id": str(first_value(item, "userId", "user_id") or "unknown"),
         "project_id": str(first_value(item, "projectId", "project_id") or ""),
         "environment": str(first_value(item, "environment") or "default"),
@@ -38,8 +43,8 @@ def normalize_session(item: dict[str, Any]) -> dict[str, Any]:
 
 def normalize_trace(item: dict[str, Any]) -> dict[str, Any]:
     trace_id = str(first_value(item, "id", "traceId", "trace_id") or "unknown-trace")
-    start_time = parse_time(first_value(item, "timestamp", "createdAt", "startTime"))
-    end_time = parse_time(first_value(item, "endTime", "updatedAt"))
+    start_time = parse_time(first_value(item, "timestamp", "createdAt", "created_at", "startTime", "start_time"))
+    end_time = parse_time(first_value(item, "endTime", "end_time", "updatedAt", "updated_at"))
     latency = numeric(first_value(item, "latency", "duration"))
     if latency == 0 and start_time and end_time:
         latency = max((end_time - start_time).total_seconds(), 0)
@@ -47,7 +52,7 @@ def normalize_trace(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": trace_id,
         "session_id": str(first_value(item, "sessionId", "session_id") or ""),
-        "name": str(first_value(item, "name", "input", "metadata.intent") or trace_id),
+        "name": str(first_value(item, "name", "metadata.intent") or "Chat turn"),
         "timestamp": start_time,
         "latency_s": latency,
         "level": str(first_value(item, "level", "status") or "DEFAULT"),
