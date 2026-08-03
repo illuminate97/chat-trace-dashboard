@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat-trace-dashboard
+  namespace: chatbot-framework
+  labels:
+    app: chat-trace-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chat-trace-dashboard
+  template:
+    metadata:
+      labels:
+        app: chat-trace-dashboard
+    spec:
+      containers:
+        - name: dashboard
+          image: ghcr.io/illuminate97/chat-trace-dashboard:COMMIT_SHA
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8501
+          env:
+            - name: LANGFUSE_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: langfuse-dashboard
+                  key: base-url
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: langfuse-dashboard
+                  key: public-key
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: langfuse-dashboard
+                  key: secret-key
+          readinessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chat-trace-dashboard
+  namespace: chatbot-framework
+  labels:
+    app: chat-trace-dashboard
+spec:
+  selector:
+    app: chat-trace-dashboard
+  ports:
+    - name: http
+      port: 8501
+      targetPort: http
