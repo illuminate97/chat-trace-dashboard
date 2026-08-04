@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from typing import Any, Callable, TypeVar
+from urllib.parse import quote
 
 import streamlit as st
 from langfuse import get_client
@@ -134,32 +135,37 @@ def list_starter_prompts() -> list[dict[str, Any]]:
         if page >= total_pages:
             break
         page += 1
-    return [
-        normalize_prompt(item)
-        for item in items
-        if str(item.get("name", "")).startswith("starter/")
-    ]
+    return [normalize_prompt(item) for item in items]
 
 
 def get_starter_prompt(name: str) -> dict[str, Any]:
     client = _client()
-    response = _sdk_call(lambda: client.api.prompts.get(name, label="latest"))
+    encoded_name = quote(name, safe="")
+    response = _sdk_call(lambda: client.api.prompts.get(encoded_name, label="latest"))
     return normalize_prompt(_model_dump(response))
 
 
-def create_chat_prompt(name: str, content: str) -> dict[str, Any]:
+def create_chat_prompt(
+    name: str,
+    content: str,
+    config: Any | None = None,
+) -> dict[str, Any]:
     client = _client()
-    request = CreateChatPromptRequest(
-        name=name,
-        type="chat",
-        prompt=[ChatMessage(role="user", content=content)],
-    )
+    request_args: dict[str, Any] = {
+        "name": name,
+        "type": "chat",
+        "prompt": [ChatMessage(role="user", content=content)],
+    }
+    if config is not None:
+        request_args["config"] = config
+    request = CreateChatPromptRequest(**request_args)
     response = _sdk_call(lambda: client.api.prompts.create(request=request))
     return normalize_prompt(_model_dump(response))
 
 
 def normalize_prompt(item: dict[str, Any]) -> dict[str, Any]:
     name = str(item.get("name") or "")
+    folder, _, prompt_name = name.rpartition("/")
     prompt = item.get("prompt", [])
     content = ""
     if isinstance(prompt, list) and prompt:
@@ -168,9 +174,11 @@ def normalize_prompt(item: dict[str, Any]) -> dict[str, Any]:
             content = str(first.get("content") or "")
     return {
         "name": name,
-        "label": name.removeprefix("starter/"),
+        "folder": folder,
+        "label": prompt_name or name,
         "version": item.get("version"),
         "prompt": content,
+        "config": item.get("config"),
         "created_at": item.get("createdAt") or item.get("created_at"),
         "updated_at": item.get("updatedAt") or item.get("updated_at"),
         "raw": item,
