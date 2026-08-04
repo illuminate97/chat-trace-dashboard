@@ -57,7 +57,7 @@ def run() -> None:
     )
     TRACE_PAGE = st.Page(
         render_trace_page,
-        title="Trace Details",
+        title="Turn Details",
         icon=":material/search:",
         url_path="trace",
         visibility="hidden",
@@ -108,7 +108,7 @@ def render_chats_page() -> None:
         st.error(str(exc))
         return
     if not sessions:
-        st.info("No chat sessions were returned.")
+        st.info("No conversations were returned.")
         return
 
     selected_id = render_session_selector(sessions)
@@ -140,7 +140,7 @@ def render_overview_page() -> None:
         ["trace_id", "type", "model", "cost", "tokens", "timestamp", "raw"],
     )
     if sessions_df.empty:
-        st.info("No chat sessions were returned.")
+        st.info("No conversations were returned.")
         return
     selected_id = render_session_selector(data["sessions"])
     selected_traces = traces_df[traces_df["session_id"] == selected_id]
@@ -170,10 +170,10 @@ def render_trace_page() -> None:
         params = {"session_id": session_id} if session_id else None
         st.page_link(CHAT_PAGE, label="<- Back to conversation", query_params=params)
     if not trace_id:
-        st.warning("No trace was selected.")
+        st.warning("No turn was selected.")
         return
     try:
-        with st.spinner("Loading trace details..."):
+        with st.spinner("Loading turn details..."):
             trace = get_trace(trace_id)
     except LangfuseApiError as exc:
         st.error(str(exc))
@@ -195,16 +195,16 @@ def render_session_selector(sessions: list[dict[str, Any]]) -> str:
     index = ids.index(requested) if requested in session_map else 0
     st.sidebar.divider()
     st.sidebar.subheader("Conversation")
-    st.sidebar.caption("Choose a Langfuse session to inspect its messages, traces, and metrics.")
+    st.sidebar.caption("Choose a conversation to see its messages and activity.")
     selected_id = st.sidebar.selectbox(
-        "Session",
+        "Conversation",
         ids,
         index=index,
         format_func=lambda value: session_label(session_map[value]),
-        help="A session groups all traces that belong to one conversation.",
+        help="A conversation groups every message exchange between the user and the assistant.",
     )
     selected = session_map[str(selected_id)]
-    st.sidebar.caption(f"Session `{selected['id']}`  \nStarted {session_date_label(selected.get('created_at'))}")
+    st.sidebar.caption(f"Conversation `{selected['id']}`  \nStarted {session_date_label(selected.get('created_at'))}")
     st.query_params["session_id"] = selected_id
     return str(selected_id)
 

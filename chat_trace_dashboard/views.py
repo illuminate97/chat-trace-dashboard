@@ -20,9 +20,7 @@ from .data import (
 )
 from .transforms import (
     extract_messages,
-    select_latest_trace,
     stringify_content,
-    tool_display_data,
 )
 
 COLORS = {
@@ -264,55 +262,64 @@ def render_overview(
 ) -> None:
     traces_df = all_traces_df
     observations_df = all_observations_df
-    section_heading("All sessions", "Workspace activity", "A quick view across every loaded conversation.")
-    global_cols = st.columns(3)
-    global_cols[0].metric("Sessions", f"{len(sessions_df):,}")
-    global_cols[1].metric("Total traces", f"{len(traces_df):,}")
-    global_cols[2].metric("Total observations", f"{len(observations_df):,}")
+    show_advanced = st.toggle("Show technical details", key="overview_show_advanced")
+
+    section_heading("All conversations", "Workspace activity", "A quick view across every loaded conversation.")
+    st.metric("Conversations", f"{len(sessions_df):,}")
+    if show_advanced:
+        advanced_cols = st.columns(2)
+        advanced_cols[0].metric("Total turns", f"{len(traces_df):,}")
+        advanced_cols[1].metric("Total steps", f"{len(observations_df):,}")
 
     activity = sessions_df.copy()
     activity["day"] = pd.to_datetime(activity["created_at"], utc=True).dt.date
     activity = activity.groupby("day", as_index=False).size()
-    fig = px.bar(activity, x="day", y="size", labels={"size": "Sessions", "day": ""})
-    fig.update_traces(marker_color="#60a5fa", hovertemplate="%{x}<br>%{y} sessions<extra></extra>")
+    fig = px.bar(activity, x="day", y="size", labels={"size": "Conversations", "day": ""})
+    fig.update_traces(marker_color="#60a5fa", hovertemplate="%{x}<br>%{y} conversations<extra></extra>")
     style_fig(fig, 260, mode)
     st.plotly_chart(fig, width='stretch', key="session-activity")
 
-    section_heading("Selected chat", "Conversation health", "Usage and execution signals for the session selected in the sidebar.")
+    section_heading("Selected conversation", "Conversation health", "Activity for the conversation selected in the sidebar.")
     render_selected_metrics(selected_traces_df, selected_observations_df)
 
-    left, right = st.columns(2)
-    with left:
-        st.markdown("#### Observation mix")
-        render_type_mix(selected_observations_df, mode)
-    with right:
-        st.markdown("#### Trace latency")
-        render_latency(selected_traces_df, mode)
+    if show_advanced:
+        render_advanced_metrics(selected_traces_df, selected_observations_df)
 
-    st.markdown("#### Model usage")
-    render_model_usage(selected_observations_df, mode)
+        left, right = st.columns(2)
+        with left:
+            st.markdown("#### Step mix")
+            render_type_mix(selected_observations_df, mode)
+        with right:
+            st.markdown("#### Response time by turn")
+            render_latency(selected_traces_df, mode)
+
+        st.markdown("#### Model usage")
+        render_model_usage(selected_observations_df, mode)
 
 
 def render_selected_metrics(traces_df: pd.DataFrame, observations_df: pd.DataFrame) -> None:
+    latency = float(traces_df["latency_s"].mean()) if not traces_df.empty else 0
+    cols = st.columns(2)
+    cols[0].metric("Turns", f"{len(traces_df):,}")
+    cols[1].metric("Average response time", f"{latency:.2f}s")
+
+
+def render_advanced_metrics(traces_df: pd.DataFrame, observations_df: pd.DataFrame) -> None:
     model_calls = int((observations_df["type"] == "model").sum()) if not observations_df.empty else 0
     tool_calls = int((observations_df["type"] == "tool").sum()) if not observations_df.empty else 0
     total_cost = float(observations_df["cost"].sum()) if not observations_df.empty else float(traces_df["cost"].sum())
     tokens = int(observations_df["tokens"].sum()) if not observations_df.empty else int(traces_df["tokens"].sum())
-    latency = float(traces_df["latency_s"].mean()) if not traces_df.empty else 0
 
-    first_row = st.columns(3)
-    first_row[0].metric("Turns", f"{len(traces_df):,}")
-    first_row[1].metric("Model calls", f"{model_calls:,}")
-    first_row[2].metric("Tool calls", f"{tool_calls:,}")
-    second_row = st.columns(3)
-    second_row[0].metric("Tokens", f"{tokens:,}")
-    second_row[1].metric("Cost", f"${total_cost:,.4f}")
-    second_row[2].metric("Average latency", f"{latency:.2f}s")
+    cols = st.columns(4)
+    cols[0].metric("Model calls", f"{model_calls:,}")
+    cols[1].metric("Tool calls", f"{tool_calls:,}")
+    cols[2].metric("Tokens", f"{tokens:,}")
+    cols[3].metric("Cost", f"${total_cost:,.4f}")
 
 
 def render_type_mix(observations_df: pd.DataFrame, mode: str) -> None:
     if observations_df.empty:
-        st.info("No observations available for this chat.")
+        st.info("No steps available for this conversation.")
         return
     counts = observations_df.groupby("type", as_index=False).size()
     fig = px.pie(counts, names="type", values="size", hole=.62, color="type", color_discrete_map=COLORS)
@@ -323,7 +330,7 @@ def render_type_mix(observations_df: pd.DataFrame, mode: str) -> None:
 
 def render_latency(traces_df: pd.DataFrame, mode: str) -> None:
     if traces_df.empty:
-        st.info("No traces available for this chat.")
+        st.info("No turns available for this conversation.")
         return
     fig = px.bar(
         traces_df.sort_values(by="timestamp"),
@@ -339,7 +346,7 @@ def render_latency(traces_df: pd.DataFrame, mode: str) -> None:
 def render_model_usage(observations_df: pd.DataFrame, mode: str) -> None:
     model_df = observations_df[observations_df["model"] != ""] if not observations_df.empty else observations_df
     if model_df.empty:
-        st.info("No model usage available for this chat.")
+        st.info("No model usage available for this conversation.")
         return
     usage = model_df.groupby("model", as_index=False).agg({"cost": "sum", "tokens": "sum"})
     fig = go.Figure()
@@ -364,19 +371,19 @@ def render_session_turns(session: dict[str, Any], trace_page: Any) -> None:
         f"{session.get('environment', 'default')} | "
         f"started {format_dt(session.get('created_at'))}"
     )
-    section_heading("Selected chat", title, description)
+    section_heading("Selected conversation", title, description)
     summary = st.columns(3)
-    summary[0].metric("Chat turns", f"{len(traces):,}")
+    summary[0].metric("Turns", f"{len(traces):,}")
     summary[1].metric("Started", format_dt(session.get("created_at")))
     summary[2].metric("Environment", session.get("environment") or "default")
-    st.caption(f"Session ID · {session['id']}")
+    st.caption(f"Conversation ID · {session['id']}")
 
     if not traces:
-        st.info("No chat turns were recorded for this session.")
+        st.info("No turns were recorded for this conversation.")
         return
 
     st.markdown("### Conversation turns")
-    st.caption("Each turn is one Langfuse trace. Open it to inspect model calls, tools, timing, and raw data.")
+    st.caption("Each turn is one exchange between the user and the assistant. Open it to see how the assistant produced its reply.")
     for position, trace in enumerate(traces, start=1):
         with st.container(border=True):
             heading, action = st.columns([5, 1.35], vertical_alignment="center")
@@ -386,11 +393,11 @@ def render_session_turns(session: dict[str, Any], trace_page: Any) -> None:
                     f'<strong>{escape(str(trace.get("name") or "Chat turn"))}</strong>',
                     unsafe_allow_html=True,
                 )
-                st.caption(f"{format_dt(trace.get('timestamp'))} · Trace {trace['id'][:10]}…")
+                st.caption(format_dt(trace.get("timestamp")))
             with action:
                 st.page_link(
                     trace_page,
-                    label="Inspect execution",
+                    label="Show technical details",
                     icon=":material/account_tree:",
                     width="stretch",
                     query_params={"trace_id": trace["id"], "session_id": session["id"]},
@@ -430,11 +437,11 @@ def render_trace_detail(trace: dict[str, Any]) -> None:
     header, action = st.columns([5, 1.4], vertical_alignment="bottom")
     with header:
         section_heading(
-            "Trace details",
+            "Turn details",
             str(trace.get("name") or "Chat turn"),
             f"{format_dt(trace.get('timestamp'))} | {trace.get('environment') or 'default'}",
         )
-        st.caption(f"Trace ID · {trace['id']}  |  Session ID · {trace.get('session_id') or 'none'}")
+        st.caption(f"Turn ID · {trace['id']}  |  Conversation ID · {trace.get('session_id') or 'none'}")
     trace_url = langfuse_trace_url(trace)
     if trace_url:
         with action:
@@ -449,10 +456,10 @@ def render_trace_detail(trace: dict[str, Any]) -> None:
     generations = [item for item in observations if item.get("type") == "model"]
     total_tokens = int(trace.get("tokens") or sum(int(item.get("tokens") or 0) for item in generations))
     metrics = st.columns(4)
-    metrics[0].metric("Latency", f"{trace.get('latency_s', 0):.2f}s")
+    metrics[0].metric("Response time", f"{trace.get('latency_s', 0):.2f}s")
     metrics[1].metric("Cost", "$" + f"{trace.get('cost', 0):,.5f}")
     metrics[2].metric("Tokens", f"{total_tokens:,}")
-    metrics[3].metric("Execution steps", f"{len(observations):,}")
+    metrics[3].metric("Steps", f"{len(observations):,}")
 
     st.markdown("### Conversation result")
     render_trace_messages(trace)
@@ -467,9 +474,9 @@ def render_trace_detail(trace: dict[str, Any]) -> None:
                     st.caption(str(score["comment"]))
 
     st.markdown("### Execution tree")
-    st.caption("Expand a step to inspect its input, output, timing, usage, and raw Langfuse data.")
+    st.caption("Expand a step to inspect its input, output, timing, usage, and raw data.")
     if not observations:
-        st.info("No execution steps were recorded for this trace.")
+        st.info("No steps were recorded for this turn.")
     else:
         ordered = sorted(
             observations,
@@ -479,7 +486,7 @@ def render_trace_detail(trace: dict[str, Any]) -> None:
         for observation in ordered:
             render_trace_observation(observation, depths.get(observation["id"], 0))
 
-    with st.expander("Trace attributes"):
+    with st.expander("Turn attributes"):
         attributes, metadata = st.columns(2)
         with attributes:
             st.json(
@@ -497,7 +504,7 @@ def render_trace_detail(trace: dict[str, Any]) -> None:
             )
         with metadata:
             st.json(trace.get("metadata") or {}, expanded=False)
-    with st.expander("Raw trace JSON"):
+    with st.expander("Raw turn JSON"):
         st.json(trace.get("raw", {}), expanded=False)
 
 
@@ -583,164 +590,6 @@ def render_payload(value: Any, empty_message: str) -> None:
         st.json(value, expanded=False)
 
 
-def render_chat_details(
-    session: dict[str, Any],
-    traces_df: pd.DataFrame,
-    observations_df: pd.DataFrame,
-) -> None:
-    section_heading("Selected chat", str(session["name"]), f"{session['user_id']} · started {format_dt(session['created_at'])}")
-    # Metrics should reflect the full session across all traces
-    render_selected_metrics(traces_df, observations_df)
-
-    # Chat insight (Conversation + Execution timeline) should use only the latest trace
-    latest_traces_df = traces_df
-    latest_observations_df = observations_df
-    latest_trace = select_latest_trace(traces_df.to_dict(orient="records"))
-    if latest_trace:
-        latest_trace_id = latest_trace["id"]
-        latest_traces_df = traces_df.loc[traces_df["id"] == latest_trace_id].copy()
-        latest_observations_df = observations_df.loc[observations_df["trace_id"] == latest_trace_id].copy()
-
-    conversation_tab, timeline_tab = st.tabs(["Conversation", "Execution timeline"])
-    with conversation_tab:
-        # Show chat messages only for the latest trace
-        render_conversation(latest_traces_df, latest_observations_df)
-    with timeline_tab:
-        # Keep full set so users can inspect any turn's execution
-        render_execution_timeline(traces_df, observations_df)
-
-
-def render_conversation(traces_df: pd.DataFrame, observations_df: pd.DataFrame) -> None:
-    if traces_df.empty:
-        st.info("No message content was recorded. Use the execution timeline to inspect this chat."); return
-    trace = traces_df.iloc[0].to_dict()
-    trace_obs = observations_df[observations_df["trace_id"] == trace["id"]].sort_values(by=["timestamp"])
-    messages = extract_messages(trace.get("input"), trace.get("output"))
-    if not messages:
-        for observation in trace_obs[trace_obs["type"] == "model"].to_dict(orient="records"):
-            messages.extend(extract_messages(observation.get("input"), observation.get("output")))
-    if not messages:
-        st.info("No message content was recorded. Use the execution timeline to inspect this chat."); return
-    st.markdown(f'<div class="turn-label">{escape(str(trace["name"]))} | {format_dt(trace["timestamp"])}</div>', unsafe_allow_html=True)
-    has_tools = False
-    for message in messages:
-        if str(message.get("role", "")).lower() in {"tool", "function"}:
-            has_tools = True; render_tool_message(message)
-        else: render_bubble(message)
-    if not has_tools:
-        tools = trace_obs[trace_obs["type"] == "tool"].to_dict(orient="records")
-        if tools:
-            with st.expander("Tool activity", expanded=False):
-                for observation in tools:
-                    st.markdown(f"**{escape(str(observation['name']))}**"); render_io(observation.get("input"), observation.get("output"))
-
-
-def render_tool_message(message: dict[str, Any]) -> None:
-    name, content = tool_display_data(message)
-    with st.expander(name, expanded=False):
-        if isinstance(content, (dict, list)): st.json(content, expanded=False)
-        else: st.text(str(content))
-
-
-def render_bubble(message: dict[str, str]) -> None:
-    role = message["role"].lower()
-    if role in {"user", "human", "customer"}:
-        side, label = "user", "User"
-    elif role in {"system", "developer", "tool", "function"}:
-        side, label = "system", "System" if role in {"system", "developer"} else "Tool"
-    else:
-        side, label = "assistant", "Assistant"
-    content = message["content"].strip()
-    if content:
-        st.markdown(
-            f'<div class="chat-row {side}"><div class="chat-bubble {side}">'
-            f'<div class="chat-role">{escape(label)}</div><div class="chat-content">{escape(content)}</div>'
-            "</div></div>",
-            unsafe_allow_html=True,
-        )
-
-
-def render_turn_meta(trace: dict[str, Any], trace_obs: pd.DataFrame) -> None:
-    if trace_obs.empty:
-        return
-    model_obs = trace_obs[trace_obs["type"] == "model"].to_dict(orient="records")
-    tool_obs = trace_obs[trace_obs["type"] == "tool"].to_dict(orient="records")
-    summary = [f"{len(tool_obs)} tools", f"{len(model_obs)} models", f"{trace['latency_s']:.2f}s"]
-    if trace["cost"]:
-        summary.append(f"${trace['cost']:.5f}")
-    with st.expander("Turn details · " + " · ".join(summary)):
-        for heading, items in (("Tool calls", tool_obs), ("Model calls", model_obs)):
-            if not items:
-                continue
-            st.caption(heading)
-            for observation in items:
-                details = [observation["model"] or observation["name"], f"{observation['latency_s']:.2f}s"]
-                if observation["tokens"]:
-                    details.append(f"{observation['tokens']:,} tokens")
-                if observation["cost"]:
-                    details.append(f"${observation['cost']:.5f}")
-                st.markdown(f"**{escape(' · '.join(details))}**")
-                if heading == "Tool calls":
-                    render_io(observation.get("input"), observation.get("output"))
-
-
-def render_io(input_value: Any, output_value: Any) -> None:
-    if input_value not in (None, "", {}, []):
-        st.caption("Input")
-        st.json(input_value, expanded=False)
-    if output_value not in (None, "", {}, []):
-        st.caption("Output")
-        st.json(output_value, expanded=False)
-
-
-def render_execution_timeline(traces_df: pd.DataFrame, observations_df: pd.DataFrame) -> None:
-    if traces_df.empty:
-        st.info("No traces available for this chat.")
-        return
-    trace_options = traces_df.sort_values(by=["timestamp"])["id"].tolist()
-    trace_id = st.selectbox("Trace", trace_options, format_func=lambda value: trace_label(traces_df, value))
-    active_trace = traces_df[traces_df["id"] == trace_id].iloc[0].to_dict()
-    active_observations = observations_df[observations_df["trace_id"] == trace_id].sort_values(by=["timestamp"])
-    st.markdown(
-        f'<div class="trace-card"><div><span class="badge">Trace</span> '
-        f'<strong>{escape(str(active_trace["name"]))}</strong></div>'
-        f'<div class="muted">{format_dt(active_trace["timestamp"])} · '
-        f'{active_trace["latency_s"]:.2f}s · ${active_trace["cost"]:.4f}</div></div>',
-        unsafe_allow_html=True,
-    )
-    if active_observations.empty:
-        st.info("No observations were recorded for this trace.")
-    for observation in active_observations.to_dict(orient="records"):
-        render_observation(observation)
-    raw_trace, raw_observations = st.columns(2)
-    with raw_trace:
-        with st.expander("Raw trace JSON"):
-            st.json(active_trace["raw"])
-    with raw_observations:
-        with st.expander("Raw observations JSON"):
-            st.json(active_observations["raw"].tolist() if not active_observations.empty else [])
-
-
-def render_observation(observation: dict[str, Any]) -> None:
-    color = COLORS.get(observation["type"], COLORS["other"])
-    details = []
-    if observation["model"]:
-        details.append(observation["model"])
-    if observation["tokens"]:
-        details.append(f"{observation['tokens']:,} tokens")
-    if observation["cost"]:
-        details.append(f"${observation['cost']:.5f}")
-    details.append(f"{observation['latency_s']:.2f}s")
-    st.markdown(
-        f'<div class="step-row"><div class="rail" style="background:{color}"></div><div>'
-        f'<div class="step-heading"><span class="badge" style="color:{color};border-color:{color}">'
-        f'{escape(observation["type"])}</span><strong>{escape(str(observation["name"]))}</strong>'
-        f'<span class="muted">{format_dt(observation["timestamp"])}</span></div>'
-        f'<div class="muted">{escape(" · ".join(details))}</div></div></div>',
-        unsafe_allow_html=True,
-    )
-
-
 def style_fig(fig: go.Figure, height: int, mode: str) -> None:
     plot_theme = PLOT_THEMES.get(mode, PLOT_THEMES["light"])
     fig.update_layout(
@@ -753,12 +602,6 @@ def style_fig(fig: go.Figure, height: int, mode: str) -> None:
     )
     fig.update_xaxes(gridcolor=plot_theme["grid"], zeroline=False)
     fig.update_yaxes(gridcolor=plot_theme["grid"], zeroline=False)
-
-
-def trace_label(traces_df: pd.DataFrame, trace_id: str) -> str:
-    row = traces_df[traces_df["id"] == trace_id].iloc[0]
-    name = str(row["name"])
-    return name if len(name) <= 40 else f"{name[:37]}..."
 
 
 def format_dt(value: Any) -> str:
