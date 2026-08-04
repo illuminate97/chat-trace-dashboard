@@ -69,13 +69,23 @@ def run() -> None:
     navigation.run()
 
 
-def render_shell() -> None:
-    inject_css()
+def render_shell() -> str:
+    mode = st.session_state.setdefault("theme_mode", "light")
+    inject_css(mode)
     configured = bool(
         os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY")
     )
     host = os.getenv("LANGFUSE_HOST") or os.getenv("LANGFUSE_BASE_URL", "")
     render_header(configured, host)
+    st.sidebar.divider()
+    st.sidebar.subheader("Appearance")
+    st.sidebar.segmented_control(
+        "Theme",
+        options=["light", "dark"],
+        format_func=str.capitalize,
+        key="theme_mode",
+        label_visibility="collapsed",
+    )
     st.sidebar.divider()
     st.sidebar.subheader("Data source")
     if configured:
@@ -87,6 +97,7 @@ def render_shell() -> None:
     if st.sidebar.button("Refresh data", width="stretch"):
         clear_data_cache()
         st.rerun()
+    return mode
 
 
 def render_chats_page() -> None:
@@ -111,7 +122,7 @@ def render_chats_page() -> None:
 
 
 def render_overview_page() -> None:
-    render_shell()
+    mode = render_shell()
     try:
         with st.spinner("Loading workspace activity..."):
             data = fetch_langfuse_data()
@@ -142,6 +153,7 @@ def render_overview_page() -> None:
         observations_df,
         selected_traces,
         selected_observations,
+        mode,
     )
 
 

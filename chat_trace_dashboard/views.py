@@ -39,48 +39,109 @@ COLORS = {
     "other": "#94a3b8",
 }
 
+THEMES: dict[str, dict[str, str]] = {
+    "light": {
+        "panel": "#ffffff",
+        "panel-soft": "#f8fafc",
+        "border": "rgba(15, 23, 42, .10)",
+        "text": "#0f172a",
+        "muted": "#64748b",
+        "accent": "#2563eb",
+        "bg-base": "#f8fafc",
+        "bg-tint": "rgba(37, 99, 235, .07)",
+        "sidebar-bg": "#ffffff",
+        "sidebar-border": "rgba(15, 23, 42, .08)",
+        "user-bubble-bg": "rgba(37, 99, 235, .08)",
+        "user-bubble-border": "rgba(37, 99, 235, .28)",
+        "system-bubble-bg": "rgba(124, 58, 237, .08)",
+        "pill-bg": "rgba(37, 99, 235, .08)",
+        "pill-color": "#1d4ed8",
+        "trace-number-bg": "rgba(37, 99, 235, .08)",
+        "trace-number-border": "rgba(37, 99, 235, .28)",
+        "trace-number-color": "#1d4ed8",
+    },
+    "dark": {
+        "panel": "rgba(17, 24, 39, .82)",
+        "panel-soft": "rgba(30, 41, 59, .58)",
+        "border": "rgba(148, 163, 184, .16)",
+        "text": "#e5edf7",
+        "muted": "#94a3b8",
+        "accent": "#60a5fa",
+        "bg-base": "#0b1120",
+        "bg-tint": "rgba(59, 130, 246, .13)",
+        "sidebar-bg": "rgba(15, 23, 42, .96)",
+        "sidebar-border": "transparent",
+        "user-bubble-bg": "rgba(59, 130, 246, .16)",
+        "user-bubble-border": "rgba(96, 165, 250, .34)",
+        "system-bubble-bg": "rgba(167, 139, 250, .12)",
+        "pill-bg": "rgba(59, 130, 246, .12)",
+        "pill-color": "#bfdbfe",
+        "trace-number-bg": "rgba(96, 165, 250, .14)",
+        "trace-number-border": "rgba(96, 165, 250, .28)",
+        "trace-number-color": "#bfdbfe",
+    },
+}
 
-def inject_css() -> None:
+PLOT_THEMES: dict[str, dict[str, str]] = {
+    "light": {"font": "#334155", "grid": "rgba(15, 23, 42, .08)"},
+    "dark": {"font": "#cbd5e1", "grid": "rgba(148, 163, 184, .10)"},
+}
+
+
+def inject_css(mode: str) -> None:
+    theme = THEMES.get(mode, THEMES["light"])
     st.markdown(
-        """
+        f"""
         <style>
-        :root {
-          --panel: rgba(17, 24, 39, .82);
-          --panel-soft: rgba(30, 41, 59, .58);
-          --border: rgba(148, 163, 184, .16);
-          --text: #e5edf7;
-          --muted: #94a3b8;
-          --accent: #60a5fa;
-        }
-        .stApp {
+        :root {{
+          --panel: {theme["panel"]};
+          --panel-soft: {theme["panel-soft"]};
+          --border: {theme["border"]};
+          --text: {theme["text"]};
+          --muted: {theme["muted"]};
+          --accent: {theme["accent"]};
+        }}
+        .stApp {{
           background:
-            radial-gradient(circle at 15% 0%, rgba(59, 130, 246, .13), transparent 30rem),
-            #0b1120;
+            radial-gradient(circle at 15% 0%, {theme["bg-tint"]}, transparent 30rem),
+            {theme["bg-base"]};
           color: var(--text);
-        }
-        .block-container { max-width: 1440px; padding-top: 2rem; padding-bottom: 4rem; }
-        h1, h2, h3 { letter-spacing: -.025em; }
-        h1 { font-size: 2.15rem !important; margin-bottom: .15rem !important; }
-        [data-testid="stSidebar"] { background: rgba(15, 23, 42, .96); }
-        [data-testid="stMetric"], .surface, .trace-card, .step-row {
+        }}
+        .block-container {{ max-width: 1440px; padding-top: 2rem; padding-bottom: 4rem; }}
+        h1, h2, h3 {{ letter-spacing: -.025em; }}
+        h1 {{ font-size: 2.15rem !important; margin-bottom: .15rem !important; }}
+        [data-testid="stSidebar"] {{
+          background: {theme["sidebar-bg"]};
+          border-right: 1px solid {theme["sidebar-border"]};
+        }}
+        [data-testid="stSidebar"] [data-testid="stHeading"],
+        [data-testid="stSidebar"] [data-testid="stSidebarNavLink"],
+        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {{
+          color: var(--text) !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] [data-testid="stMarkdownContainer"],
+        [data-testid="stSidebar"] [data-testid^="stBaseButton-segmented_control"] [data-testid="stMarkdownContainer"] {{
+          color: inherit !important;
+        }}
+        [data-testid="stMetric"], .surface, .trace-card, .step-row {{
           background: var(--panel);
           border: 1px solid var(--border);
           border-radius: 12px;
-        }
-        [data-testid="stMetric"] { padding: 1rem 1.1rem; min-height: 106px; }
-        [data-testid="stMetricLabel"] { color: var(--muted); }
-        .scope-label {
+        }}
+        [data-testid="stMetric"] {{ padding: 1rem 1.1rem; min-height: 106px; }}
+        [data-testid="stMetricLabel"] {{ color: var(--muted); }}
+        .scope-label {{
           color: var(--accent);
           font-size: .72rem;
           font-weight: 700;
           letter-spacing: .08em;
           margin-bottom: .35rem;
           text-transform: uppercase;
-        }
-        .section-heading { margin: 1.6rem 0 .8rem; }
-        .section-heading h3 { margin: 0; font-size: 1.15rem; }
-        .section-heading p, .muted { color: var(--muted); font-size: .86rem; margin: .25rem 0 0; }
-        .status-pill, .badge {
+        }}
+        .section-heading {{ margin: 1.6rem 0 .8rem; }}
+        .section-heading h3 {{ margin: 0; font-size: 1.15rem; }}
+        .section-heading p, .muted {{ color: var(--muted); font-size: .86rem; margin: .25rem 0 0; }}
+        .status-pill, .badge {{
           border: 1px solid var(--border);
           border-radius: 999px;
           display: inline-block;
@@ -89,79 +150,79 @@ def inject_css() -> None:
           letter-spacing: .04em;
           padding: 3px 9px;
           text-transform: uppercase;
-        }
-        .status-pill { color: #bfdbfe; background: rgba(59, 130, 246, .12); }
-        div[data-testid="stPlotlyChart"] {
+        }}
+        .status-pill {{ color: {theme["pill-color"]}; background: {theme["pill-bg"]}; }}
+        div[data-testid="stPlotlyChart"] {{
           background: var(--panel-soft);
           border: 1px solid var(--border);
           border-radius: 12px;
           padding: .55rem;
-        }
-        .trace-card {
+        }}
+        .trace-card {{
           align-items: flex-start;
           display: flex;
           justify-content: space-between;
           gap: 1rem;
           margin: .6rem 0 1rem;
           padding: .9rem 1rem;
-        }
-        .trace-number {
-          background: rgba(96, 165, 250, .14);
-          border: 1px solid rgba(96, 165, 250, .28);
+        }}
+        .trace-number {{
+          background: {theme["trace-number-bg"]};
+          border: 1px solid {theme["trace-number-border"]};
           border-radius: 999px;
-          color: #bfdbfe;
+          color: {theme["trace-number-color"]};
           display: inline-block;
           font-size: .72rem;
           font-weight: 700;
           padding: .2rem .55rem;
-        }
-        .step-row {
+        }}
+        .step-row {{
           display: grid;
           grid-template-columns: 4px minmax(0, 1fr);
           gap: .85rem;
           margin: .55rem 0;
           overflow: hidden;
           padding: .85rem 1rem .85rem 0;
-        }
-        .rail { border-radius: 0 4px 4px 0; }
-        .step-heading { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; }
-        .turn-label {
+        }}
+        .rail {{ border-radius: 0 4px 4px 0; }}
+        .step-heading {{ align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; }}
+        .turn-label {{
           color: var(--muted);
           font-size: .72rem;
           font-weight: 700;
           letter-spacing: .06em;
           margin: 1.25rem 0 .35rem;
           text-transform: uppercase;
-        }
-        .chat-row { display: flex; margin: .4rem 0; }
-        .chat-row.user { justify-content: flex-end; }
-        .chat-bubble {
+        }}
+        .chat-row {{ display: flex; margin: .4rem 0; }}
+        .chat-row.user {{ justify-content: flex-end; }}
+        .chat-bubble {{
           border: 1px solid var(--border);
           border-radius: 14px;
           max-width: 78%;
           padding: .7rem .9rem;
-        }
-        .chat-bubble.user {
-          background: rgba(59, 130, 246, .16);
-          border-color: rgba(96, 165, 250, .34);
+        }}
+        .chat-bubble.user {{
+          background: {theme["user-bubble-bg"]};
+          border-color: {theme["user-bubble-border"]};
           border-bottom-right-radius: 4px;
-        }
-        .chat-bubble.assistant { background: var(--panel); border-bottom-left-radius: 4px; }
-        .chat-bubble.system { background: rgba(167, 139, 250, .12); border-bottom-left-radius: 4px; }
-        .chat-role {
+        }}
+        .chat-bubble.assistant {{ background: var(--panel); border-bottom-left-radius: 4px; }}
+        .chat-bubble.system {{ background: {theme["system-bubble-bg"]}; border-bottom-left-radius: 4px; }}
+        .chat-role {{
           color: var(--muted);
           font-size: .66rem;
           font-weight: 700;
           letter-spacing: .06em;
           margin-bottom: .2rem;
           text-transform: uppercase;
-        }
-        .chat-content { line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-        @media (max-width: 800px) {
-          .block-container { padding-left: 1rem; padding-right: 1rem; }
-          .chat-bubble { max-width: 92%; }
-          .trace-card { align-items: flex-start; flex-direction: column; }
-        }
+        }}
+        .chat-content {{ line-height: 1.5; white-space: pre-wrap; word-break: break-word; }}
+        @media (max-width: 800px) {{
+          .block-container {{ padding-left: 1rem; padding-right: 1rem; }}
+          .chat-bubble {{ max-width: 92%; }}
+          .trace-card {{ align-items: flex-start; flex-direction: column; }}
+        }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -199,6 +260,7 @@ def render_overview(
     all_observations_df: pd.DataFrame,
     selected_traces_df: pd.DataFrame,
     selected_observations_df: pd.DataFrame,
+    mode: str,
 ) -> None:
     traces_df = all_traces_df
     observations_df = all_observations_df
@@ -213,7 +275,7 @@ def render_overview(
     activity = activity.groupby("day", as_index=False).size()
     fig = px.bar(activity, x="day", y="size", labels={"size": "Sessions", "day": ""})
     fig.update_traces(marker_color="#60a5fa", hovertemplate="%{x}<br>%{y} sessions<extra></extra>")
-    style_fig(fig, 260)
+    style_fig(fig, 260, mode)
     st.plotly_chart(fig, width='stretch', key="session-activity")
 
     section_heading("Selected chat", "Conversation health", "Usage and execution signals for the session selected in the sidebar.")
@@ -222,13 +284,13 @@ def render_overview(
     left, right = st.columns(2)
     with left:
         st.markdown("#### Observation mix")
-        render_type_mix(selected_observations_df)
+        render_type_mix(selected_observations_df, mode)
     with right:
         st.markdown("#### Trace latency")
-        render_latency(selected_traces_df)
+        render_latency(selected_traces_df, mode)
 
     st.markdown("#### Model usage")
-    render_model_usage(selected_observations_df)
+    render_model_usage(selected_observations_df, mode)
 
 
 def render_selected_metrics(traces_df: pd.DataFrame, observations_df: pd.DataFrame) -> None:
@@ -248,18 +310,18 @@ def render_selected_metrics(traces_df: pd.DataFrame, observations_df: pd.DataFra
     second_row[2].metric("Average latency", f"{latency:.2f}s")
 
 
-def render_type_mix(observations_df: pd.DataFrame) -> None:
+def render_type_mix(observations_df: pd.DataFrame, mode: str) -> None:
     if observations_df.empty:
         st.info("No observations available for this chat.")
         return
     counts = observations_df.groupby("type", as_index=False).size()
     fig = px.pie(counts, names="type", values="size", hole=.62, color="type", color_discrete_map=COLORS)
     fig.update_traces(textinfo="label+percent", hovertemplate="%{label}: %{value}<extra></extra>")
-    style_fig(fig, 280)
+    style_fig(fig, 280, mode)
     st.plotly_chart(fig, width='stretch', key="type-mix")
 
 
-def render_latency(traces_df: pd.DataFrame) -> None:
+def render_latency(traces_df: pd.DataFrame, mode: str) -> None:
     if traces_df.empty:
         st.info("No traces available for this chat.")
         return
@@ -270,11 +332,11 @@ def render_latency(traces_df: pd.DataFrame) -> None:
         labels={"name": "", "latency_s": "Seconds"},
     )
     fig.update_traces(marker_color="#a78bfa", hovertemplate="%{x}<br>%{y:.2f}s<extra></extra>")
-    style_fig(fig, 280)
+    style_fig(fig, 280, mode)
     st.plotly_chart(fig, width='stretch', key="trace-latency")
 
 
-def render_model_usage(observations_df: pd.DataFrame) -> None:
+def render_model_usage(observations_df: pd.DataFrame, mode: str) -> None:
     model_df = observations_df[observations_df["model"] != ""] if not observations_df.empty else observations_df
     if model_df.empty:
         st.info("No model usage available for this chat.")
@@ -284,7 +346,7 @@ def render_model_usage(observations_df: pd.DataFrame) -> None:
     fig.add_bar(x=usage["model"], y=usage["tokens"], name="Tokens", marker_color="#60a5fa")
     fig.add_scatter(x=usage["model"], y=usage["cost"], name="Cost", yaxis="y2", mode="lines+markers", line={"color": "#f59e0b", "width": 3})
     fig.update_layout(yaxis2={"overlaying": "y", "side": "right", "title": "Cost (USD)"})
-    style_fig(fig, 300)
+    style_fig(fig, 300, mode)
     st.plotly_chart(fig, width='stretch', key="model-usage")
 
 
@@ -679,17 +741,18 @@ def render_observation(observation: dict[str, Any]) -> None:
     )
 
 
-def style_fig(fig: go.Figure, height: int) -> None:
+def style_fig(fig: go.Figure, height: int, mode: str) -> None:
+    plot_theme = PLOT_THEMES.get(mode, PLOT_THEMES["light"])
     fig.update_layout(
         height=height,
         margin={"l": 14, "r": 14, "t": 12, "b": 22},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font={"color": "#cbd5e1", "family": "Inter, ui-sans-serif, system-ui"},
+        font={"color": plot_theme["font"], "family": "Inter, ui-sans-serif, system-ui"},
         legend={"orientation": "h", "y": -0.18},
     )
-    fig.update_xaxes(gridcolor="rgba(148,163,184,.10)", zeroline=False)
-    fig.update_yaxes(gridcolor="rgba(148,163,184,.10)", zeroline=False)
+    fig.update_xaxes(gridcolor=plot_theme["grid"], zeroline=False)
+    fig.update_yaxes(gridcolor=plot_theme["grid"], zeroline=False)
 
 
 def trace_label(traces_df: pd.DataFrame, trace_id: str) -> str:
