@@ -636,28 +636,38 @@ def render_starter_prompts() -> None:
     try: prompts = list_starter_prompts()
     except LangfuseApiError as exc: st.error(str(exc)); return
     names = {item["name"] for item in prompts}
-    with st.form("create-starter"):
-        label = st.text_input("Label", placeholder="welcome")
-        content = st.text_area("Prompt", placeholder="Help me get started?")
-        create = st.form_submit_button("Create starter prompt", type="primary")
-    if create:
-        name = f"starter/{label.strip()}"
-        if not label.strip() or not content.strip(): st.error("Label and Prompt are required.")
-        elif name in names: st.error("A starter prompt with this label already exists.")
-        else:
-            try: create_chat_prompt(name, content.strip()); st.success("Starter prompt created."); st.rerun()
-            except LangfuseApiError as exc: st.error(str(exc))
-    if not prompts:
-        st.info("No starter/ prompts exist yet."); return
-    selected_name = st.selectbox("Starter prompt", [item["name"] for item in prompts], format_func=lambda name: next(item["label"] for item in prompts if item["name"] == name))
+    modes = ["Create new", "Edit existing"] if prompts else ["Create new"]
+    mode = st.radio("Action", modes, horizontal=True)
+    if mode == "Create new":
+        with st.form("prompt-editor-create"):
+            prefix = st.text_input("Folder prefix", placeholder="starter")
+            prompt_name = st.text_input("Prompt name", placeholder="welcome")
+            content = st.text_area("Prompt text", placeholder="Help me get started?", height=180)
+            normalized_prefix = prefix.strip().strip("/")
+            normalized_prompt_name = prompt_name.strip().strip("/")
+            full_name = f"{normalized_prefix}/{normalized_prompt_name}" if normalized_prefix else normalized_prompt_name
+            folder_preview = normalized_prefix or "Root folder"
+            prompt_preview = normalized_prompt_name or "Prompt name required"
+            st.caption(f"Folder: `{folder_preview}` | Prompt name: `{prompt_preview}` | Langfuse name: `{full_name or 'not ready'}`")
+            submit = st.form_submit_button("Create prompt", type="primary")
+        if submit:
+            if not normalized_prompt_name or not content.strip(): st.error("Prompt name and Prompt text are required.")
+            elif full_name in names: st.error("A prompt with this Langfuse name already exists. Switch to Edit existing to save a new version.")
+            else:
+                try: create_chat_prompt(full_name, content.strip()); st.success(f"Created `{full_name}`."); st.rerun()
+                except LangfuseApiError as exc: st.error(str(exc))
+        return
+    selected_name = str(st.selectbox("Prompt", [item["name"] for item in prompts]))
     try: selected = get_starter_prompt(selected_name)
     except LangfuseApiError as exc: st.error(str(exc)); return
-    st.caption(f"Read-only name: {selected_name} | latest version {selected.get('version') or 'unknown'}")
-    with st.form(f"edit-{selected_name}"):
+    folder = selected.get("folder") or "Root folder"
+    with st.form(f"prompt-editor-edit-{selected_name}"):
+        st.caption(f"Folder: `{folder}` | Prompt name: `{selected['label']}` | Langfuse name: `{selected_name}` | latest version {selected.get('version') or 'unknown'}")
         edited = st.text_area("Prompt text", value=selected["prompt"], height=180)
-        save = st.form_submit_button("Save new version", type="primary")
-    if save:
-        if not edited.strip(): st.error("Prompt text is required.")
+        submit = st.form_submit_button("Save new version", type="primary")
+    if submit:
+        edited_text = edited or ""
+        if not edited_text.strip(): st.error("Prompt text is required.")
         else:
-            try: create_chat_prompt(selected_name, edited.strip()); st.success("New prompt version saved."); st.rerun()
+            try: create_chat_prompt(selected_name, edited_text.strip(), config=selected.get("config")); st.success(f"Saved new version of `{selected_name}`."); st.rerun()
             except LangfuseApiError as exc: st.error(str(exc))

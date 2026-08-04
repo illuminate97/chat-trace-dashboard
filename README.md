@@ -109,7 +109,7 @@ are loaded with `api.trace.get` only when needed. Conversation content comes
 from each trace's `input` and `output`. The trace page includes observations,
 scores, usage, cost, metadata, and raw data returned by the SDK.
 
-Starter prompts use the reserved `starter/<label>` naming convention. The PoC stores one `user` chat message. Creating or editing uses the Langfuse SDK; editing the same name creates an immutable new version and moves Langfuse's automatic `latest` label to it.
+Starter prompt creation accepts an optional folder prefix and a prompt name. When a prefix is set, the Langfuse prompt name becomes `<prefix>/<name>`; without a prefix, the prompt is created at the root. The PoC stores one `user` chat message. Creating or editing uses the Langfuse SDK; editing the same name creates an immutable new version and moves Langfuse's automatic `latest` label to it.
 
 ## Structure
 

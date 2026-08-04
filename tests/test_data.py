@@ -122,7 +122,76 @@ def test_prompt_create_uses_typed_sdk_request(monkeypatch):
     request = client.api.prompts.create.call_args.kwargs["request"]
     assert request.name == "starter/hello"
     assert request.prompt[0].content == "Hello"
+    assert result["folder"] == "starter"
     assert result["label"] == "hello"
+
+
+def test_prompt_create_can_preserve_existing_config(monkeypatch):
+    client = Mock()
+    client.api.prompts.create.return_value = Model(
+        {
+            "name": "starter/hello",
+            "version": 2,
+            "prompt": [{"role": "user", "content": "Hello again"}],
+            "config": {"model": "gpt-test", "temperature": 0.2},
+        }
+    )
+    monkeypatch.setattr(data, "get_client", lambda: client)
+
+    result = data.create_chat_prompt(
+        "starter/hello",
+        "Hello again",
+        config={"model": "gpt-test", "temperature": 0.2},
+    )
+
+    request = client.api.prompts.create.call_args.kwargs["request"]
+    assert request.config == {"model": "gpt-test", "temperature": 0.2}
+    assert result["config"] == {"model": "gpt-test", "temperature": 0.2}
+
+
+def test_list_prompts_keeps_arbitrary_folder_prefixes(monkeypatch):
+    client = Mock()
+    client.api.prompts.list.return_value = SimpleNamespace(
+        data=[
+            Model({"name": "starter/hello", "prompt": []}),
+            Model({"name": "sales/welcome", "prompt": []}),
+            Model({"name": "root-prompt", "prompt": []}),
+        ],
+        meta=SimpleNamespace(total_pages=1),
+    )
+    monkeypatch.setattr(data, "get_client", lambda: client)
+
+    prompts = data.list_starter_prompts()
+
+    assert [item["name"] for item in prompts] == [
+        "starter/hello",
+        "sales/welcome",
+        "root-prompt",
+    ]
+    assert prompts[1]["folder"] == "sales"
+    assert prompts[1]["label"] == "welcome"
+    assert prompts[2]["folder"] == ""
+    assert prompts[2]["label"] == "root-prompt"
+
+
+def test_get_prompt_url_encodes_folder_path(monkeypatch):
+    client = Mock()
+    client.api.prompts.get.return_value = Model(
+        {
+            "name": "sales/welcome",
+            "version": 2,
+            "prompt": [{"role": "user", "content": "Welcome"}],
+        }
+    )
+    monkeypatch.setattr(data, "get_client", lambda: client)
+
+    prompt = data.get_starter_prompt("sales/welcome")
+
+    client.api.prompts.get.assert_called_once_with("sales%2Fwelcome", label="latest")
+    assert prompt["name"] == "sales/welcome"
+    assert prompt["folder"] == "sales"
+    assert prompt["label"] == "welcome"
+    assert prompt["prompt"] == "Welcome"
 
 
 def test_missing_environment_configuration_is_friendly(monkeypatch):
