@@ -96,6 +96,7 @@ Provide connection details through environment variables or a local `.env` file.
 LANGFUSE_BASE_URL=https://langfuse.your-company.internal
 LANGFUSE_PUBLIC_KEY=pk-lf-...
 LANGFUSE_SECRET_KEY=sk-lf-...
+STARTER_PROMPT_PREFIXES=starter/,mubof-welcome-starters-
 ```
 
 Then start the dashboard with `uv run streamlit run main.py`. Real `.env` files are ignored by Git, and existing process environment variables take precedence over values in `.env`.
@@ -109,7 +110,7 @@ are loaded with `api.trace.get` only when needed. Conversation content comes
 from each trace's `input` and `output`. The trace page includes observations,
 scores, usage, cost, metadata, and raw data returned by the SDK.
 
-Starter prompts use the reserved `starter/<label>` naming convention. The PoC stores one `user` chat message. Creating or editing uses the Langfuse SDK; editing the same name creates an immutable new version and moves Langfuse's automatic `latest` label to it.
+Starter prompts use configurable prefix naming conventions. By default, the dashboard supports `starter/<label>` and the bot-profile convention `mubof-welcome-starters-<profile>`, such as `mubof-welcome-starters-psp`. Override the available prefixes with the comma-separated `STARTER_PROMPT_PREFIXES` environment variable. Prefix delimiters are preserved exactly. The PoC stores one `user` chat message. Creating or editing uses the Langfuse SDK; editing the same name creates an immutable new version and moves Langfuse's automatic `latest` label to it.
 
 ## Structure
 

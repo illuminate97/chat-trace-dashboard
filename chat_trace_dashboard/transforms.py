@@ -52,6 +52,7 @@ def normalize_trace(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": trace_id,
         "session_id": str(first_value(item, "sessionId", "session_id") or ""),
+        "project_id": str(first_value(item, "projectId", "project_id") or ""),
         "name": str(first_value(item, "name", "metadata.intent") or "Chat turn"),
         "timestamp": start_time,
         "latency_s": latency,
@@ -92,9 +93,17 @@ def normalize_observation(item: dict[str, Any]) -> dict[str, Any]:
         "model": str(first_value(item, "providedModelName", "model") or ""),
         "timestamp": start_time,
         "latency_s": latency,
-        "level": str(first_value(item, "level", "statusMessage", "status") or "DEFAULT"),
+        "level": str(first_value(item, "level", "status") or "DEFAULT"),
+        "status_message": str(first_value(item, "statusMessage", "status_message") or ""),
         "cost": numeric(first_value(item, "totalCost", "calculatedTotalCost", "costDetails.total")),
         "tokens": int(total_tokens),
+        "input_tokens": int(numeric(first_value(item, "usage.input", "usageDetails.input", "promptTokens"))),
+        "output_tokens": int(numeric(first_value(item, "usage.output", "usageDetails.output", "completionTokens"))),
+        "time_to_first_token_s": numeric(first_value(item, "timeToFirstToken", "time_to_first_token")),
+        "model_parameters": first_value(item, "modelParameters", "model_parameters") or {},
+        "prompt_name": str(first_value(item, "promptName", "prompt_name") or ""),
+        "prompt_version": first_value(item, "promptVersion", "prompt_version"),
+        "environment": str(first_value(item, "environment") or "default"),
         "input": first_value(item, "input"),
         "output": first_value(item, "output"),
         "raw": item,
@@ -226,4 +235,6 @@ def classify_observation(obs_type: str, item: dict[str, Any]) -> str:
         return "event"
     if raw_type == "span":
         return "span"
+    if raw_type in {"agent", "chain", "retriever", "evaluator", "embedding", "guardrail"}:
+        return raw_type
     return "other"

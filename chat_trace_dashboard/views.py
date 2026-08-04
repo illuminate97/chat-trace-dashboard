@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from html import escape
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 import plotly.express as px
@@ -11,9 +11,12 @@ import streamlit as st
 
 from .data import (
     LangfuseApiError,
+    configured_starter_prompt_prefixes,
     create_chat_prompt,
     get_starter_prompt,
+    langfuse_trace_url,
     list_starter_prompts,
+    starter_prompt_name,
 )
 from .transforms import (
     extract_messages,
@@ -24,6 +27,12 @@ from .transforms import (
 
 COLORS = {
     "model": "#60a5fa",
+    "agent": "#f472b6",
+    "chain": "#22d3ee",
+    "retriever": "#2dd4bf",
+    "evaluator": "#fbbf24",
+    "embedding": "#818cf8",
+    "guardrail": "#fb7185",
     "tool": "#34d399",
     "span": "#a78bfa",
     "event": "#f59e0b",
@@ -324,6 +333,14 @@ def render_session_turns(session: dict[str, Any], trace_page: Any) -> None:
                     width="stretch",
                     query_params={"trace_id": trace["id"], "session_id": session["id"]},
                 )
+                trace_url = langfuse_trace_url(trace)
+                if trace_url:
+                    st.link_button(
+                        "Open in Langfuse",
+                        trace_url,
+                        icon=":material/open_in_new:",
+                        width="stretch",
+                    )
             st.divider()
             render_trace_messages(trace)
 
@@ -348,33 +365,47 @@ def render_trace_messages(trace: dict[str, Any]) -> None:
 
 
 def render_trace_detail(trace: dict[str, Any]) -> None:
-    section_heading(
-        "Chat turn",
-        str(trace.get("name") or "Trace details"),
-        f"{format_dt(trace.get('timestamp'))} | trace {trace['id']}",
-    )
-    render_trace_messages(trace)
+    header, action = st.columns([5, 1.4], vertical_alignment="bottom")
+    with header:
+        section_heading(
+            "Trace details",
+            str(trace.get("name") or "Chat turn"),
+            f"{format_dt(trace.get('timestamp'))} | {trace.get('environment') or 'default'}",
+        )
+        st.caption(f"Trace ID · {trace['id']}  |  Session ID · {trace.get('session_id') or 'none'}")
+    trace_url = langfuse_trace_url(trace)
+    if trace_url:
+        with action:
+            st.link_button(
+                "Open in Langfuse",
+                trace_url,
+                icon=":material/open_in_new:",
+                width="stretch",
+            )
 
     observations = trace.get("observations", [])
-    total_tokens = sum(int(item.get("tokens") or 0) for item in observations)
+    generations = [item for item in observations if item.get("type") == "model"]
+    total_tokens = int(trace.get("tokens") or sum(int(item.get("tokens") or 0) for item in generations))
     metrics = st.columns(4)
     metrics[0].metric("Latency", f"{trace.get('latency_s', 0):.2f}s")
     metrics[1].metric("Cost", "$" + f"{trace.get('cost', 0):,.5f}")
     metrics[2].metric("Tokens", f"{total_tokens:,}")
-    metrics[3].metric("Steps", f"{len(observations):,}")
+    metrics[3].metric("Execution steps", f"{len(observations):,}")
+
+    st.markdown("### Conversation result")
+    render_trace_messages(trace)
 
     scores = trace.get("scores", [])
     if scores:
-        with st.expander(f"Scores | {len(scores)}"):
+        with st.expander(f"Scores · {len(scores)}"):
             for score in scores:
                 name = score.get("name") or score.get("id") or "Score"
-                value = score.get("value")
-                st.markdown(f"**{name}:** {value}")
+                st.markdown(f"**{name}:** {score.get('value')}")
                 if score.get("comment"):
                     st.caption(str(score["comment"]))
 
-    st.markdown("### Execution timeline")
-    st.caption("Steps are ordered by start time and indented under their parent step.")
+    st.markdown("### Execution tree")
+    st.caption("Expand a step to inspect its input, output, timing, usage, and raw Langfuse data.")
     if not observations:
         st.info("No execution steps were recorded for this trace.")
     else:
@@ -386,20 +417,24 @@ def render_trace_detail(trace: dict[str, Any]) -> None:
         for observation in ordered:
             render_trace_observation(observation, depths.get(observation["id"], 0))
 
-    with st.expander("Trace metadata"):
-        st.json(
-            {
-                "session_id": trace.get("session_id"),
-                "user_id": trace.get("user_id"),
-                "environment": trace.get("environment"),
-                "release": trace.get("release"),
-                "version": trace.get("version"),
-                "tags": trace.get("tags"),
-                "public": trace.get("public"),
-                "metadata": trace.get("metadata") or {},
-            },
-            expanded=False,
-        )
+    with st.expander("Trace attributes"):
+        attributes, metadata = st.columns(2)
+        with attributes:
+            st.json(
+                {
+                    "project_id": trace.get("project_id"),
+                    "session_id": trace.get("session_id"),
+                    "user_id": trace.get("user_id"),
+                    "environment": trace.get("environment"),
+                    "release": trace.get("release"),
+                    "version": trace.get("version"),
+                    "tags": trace.get("tags"),
+                    "public": trace.get("public"),
+                },
+                expanded=False,
+            )
+        with metadata:
+            st.json(trace.get("metadata") or {}, expanded=False)
     with st.expander("Raw trace JSON"):
         st.json(trace.get("raw", {}), expanded=False)
 
@@ -428,23 +463,62 @@ def render_trace_observation(observation: dict[str, Any], depth: int) -> None:
         details.append(f"{observation['tokens']:,} tokens")
     if observation.get("cost"):
         details.append("$" + f"{observation['cost']:.5f}")
-    prefix = "  " * depth + ("- " if depth else "")
-    label = f"{prefix}{observation['name']} | {' | '.join(details)}"
+    branch = "↳ " * depth
+    label = f"{branch}{observation['name']}  ·  {' · '.join(details)}"
     with st.expander(label):
+        raw_type = str(observation.get("raw_type") or observation["type"]).lower()
         st.markdown(
             f'<span class="badge" style="color:{color};border-color:{color}">'
-            f'{escape(str(observation["type"]))}</span>',
+            f'{escape(raw_type)}</span>',
             unsafe_allow_html=True,
         )
-        if str(observation.get("level", "")).upper() in {"ERROR", "WARNING"}:
-            st.warning(str(observation["level"]))
-        render_io(observation.get("input"), observation.get("output"))
-        st.caption(
-            f"Started {format_dt(observation.get('timestamp'))} | "
-            f"ID {observation['id']}"
+        level = str(observation.get("level") or "DEFAULT").upper()
+        status_message = str(observation.get("status_message") or "")
+        if level in {"ERROR", "WARNING"}:
+            st.warning(status_message or level)
+
+        facts = st.columns(4)
+        facts[0].caption("Started")
+        facts[0].write(format_dt(observation.get("timestamp")))
+        facts[1].caption("Environment")
+        facts[1].write(observation.get("environment") or "default")
+        facts[2].caption("Input / output tokens")
+        facts[2].write(
+            f"{observation.get('input_tokens', 0):,} / "
+            f"{observation.get('output_tokens', 0):,}"
         )
-        st.caption("Technical data")
-        st.json(observation.get("raw", {}), expanded=False)
+        facts[3].caption("Time to first token")
+        ttft = float(observation.get("time_to_first_token_s") or 0)
+        facts[3].write(f"{ttft:.2f}s" if ttft else "—")
+
+        input_tab, output_tab, technical_tab = st.tabs(["Input", "Output", "Technical"])
+        with input_tab:
+            render_payload(observation.get("input"), "No input recorded.")
+        with output_tab:
+            render_payload(observation.get("output"), "No output recorded.")
+        with technical_tab:
+            st.json(
+                {
+                    "id": observation.get("id"),
+                    "parent_id": observation.get("parent_id"),
+                    "level": level,
+                    "status_message": status_message,
+                    "model_parameters": observation.get("model_parameters") or {},
+                    "prompt_name": observation.get("prompt_name") or None,
+                    "prompt_version": observation.get("prompt_version"),
+                    "raw": observation.get("raw", {}),
+                },
+                expanded=False,
+            )
+
+
+def render_payload(value: Any, empty_message: str) -> None:
+    if value in (None, "", {}, []):
+        st.caption(empty_message)
+    elif isinstance(value, str):
+        st.code(value, language=None, wrap_lines=True)
+    else:
+        st.json(value, expanded=False)
 
 
 def render_chat_details(
@@ -632,32 +706,38 @@ def format_dt(value: Any) -> str:
 
 def render_starter_prompts() -> None:
     section_heading("Langfuse", "Starter Prompts", "Create and revise reusable single-message chat starters.")
-    st.caption("This proof of concept supports one human/user message; additional message roles may be added later.")
-    try: prompts = list_starter_prompts()
+    prefixes = configured_starter_prompt_prefixes()
+    selected_prefix = cast(str, st.selectbox("Bot profile prefix", prefixes, format_func=lambda prefix: prefix.rstrip("/")))
+    st.caption(f"Labels are saved as {selected_prefix}<label>. This proof of concept stores one user chat message.")
+    if confirmation := st.session_state.pop("starter_prompt_confirmation", None):
+        st.success(confirmation)
+    try: prompts = list_starter_prompts(selected_prefix)
     except LangfuseApiError as exc: st.error(str(exc)); return
     names = {item["name"] for item in prompts}
     with st.form("create-starter"):
-        label = st.text_input("Label", placeholder="welcome")
-        content = st.text_area("Prompt", placeholder="Help me get started?")
+        label = st.text_input("Label", placeholder="Welcome message")
+        content = st.text_area("Prompt", placeholder="Greet the user and ask what they want to explore first.")
         create = st.form_submit_button("Create starter prompt", type="primary")
     if create:
-        name = f"starter/{label.strip()}"
+        name = starter_prompt_name(label, selected_prefix)
         if not label.strip() or not content.strip(): st.error("Label and Prompt are required.")
+        elif name == selected_prefix: st.error("Label must include at least one letter or number.")
         elif name in names: st.error("A starter prompt with this label already exists.")
         else:
-            try: create_chat_prompt(name, content.strip()); st.success("Starter prompt created."); st.rerun()
+            try: create_chat_prompt(name, content.strip()); st.session_state["starter_prompt_confirmation"] = "Starter prompt created."; st.rerun()
             except LangfuseApiError as exc: st.error(str(exc))
     if not prompts:
-        st.info("No starter/ prompts exist yet."); return
-    selected_name = st.selectbox("Starter prompt", [item["name"] for item in prompts], format_func=lambda name: next(item["label"] for item in prompts if item["name"] == name))
+        st.info(f"No {selected_prefix} prompts exist yet."); return
+    selected_name = cast(str, st.selectbox("Starter prompt", [item["name"] for item in prompts], format_func=lambda name: next(item["label"] for item in prompts if item["name"] == name)))
     try: selected = get_starter_prompt(selected_name)
     except LangfuseApiError as exc: st.error(str(exc)); return
-    st.caption(f"Read-only name: {selected_name} | latest version {selected.get('version') or 'unknown'}")
-    with st.form(f"edit-{selected_name}"):
+    selected_version = selected.get("version") or "latest"
+    st.caption(f"Read-only name: {selected_name} | latest version {selected_version}")
+    with st.form(f"edit-{selected_name}-{selected_version}"):
         edited = st.text_area("Prompt text", value=selected["prompt"], height=180)
         save = st.form_submit_button("Save new version", type="primary")
     if save:
         if not edited.strip(): st.error("Prompt text is required.")
         else:
-            try: create_chat_prompt(selected_name, edited.strip()); st.success("New prompt version saved."); st.rerun()
+            try: create_chat_prompt(selected_name, edited.strip()); st.session_state["starter_prompt_confirmation"] = "New prompt version saved."; st.rerun()
             except LangfuseApiError as exc: st.error(str(exc))

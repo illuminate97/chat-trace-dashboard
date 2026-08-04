@@ -34,6 +34,7 @@ def test_normalize_trace_uses_alternate_fields_and_computes_latency() -> None:
         {
             "trace_id": "trace-1",
             "session_id": "session-1",
+            "project_id": "project-1",
             "startTime": "2026-07-28T08:00:00Z",
             "endTime": "2026-07-28T08:00:02.500Z",
             "usageDetails": {"total": 42},
@@ -42,6 +43,7 @@ def test_normalize_trace_uses_alternate_fields_and_computes_latency() -> None:
     )
     assert trace["timestamp"] == datetime(2026, 7, 28, 8, tzinfo=timezone.utc)
     assert trace["latency_s"] == 2.5
+    assert trace["project_id"] == "project-1"
     assert trace["tokens"] == 42
     assert trace["cost"] == 0.012
 
@@ -53,6 +55,26 @@ def test_normalize_observation_classifies_models_and_tools() -> None:
     )
     assert model["type"] == "model"
     assert tool["type"] == "tool"
+
+
+def test_normalize_observation_preserves_agent_details() -> None:
+    observation = normalize_observation(
+        {
+            "id": "agent-1",
+            "type": "AGENT",
+            "modelParameters": {"temperature": 0},
+            "usageDetails": {"input": 12, "output": 3, "total": 15},
+            "timeToFirstToken": 0.4,
+            "statusMessage": "complete",
+        }
+    )
+
+    assert observation["type"] == "agent"
+    assert observation["input_tokens"] == 12
+    assert observation["output_tokens"] == 3
+    assert observation["time_to_first_token_s"] == 0.4
+    assert observation["model_parameters"] == {"temperature": 0}
+    assert observation["status_message"] == "complete"
 
 
 def test_extract_messages_combines_input_and_output() -> None:

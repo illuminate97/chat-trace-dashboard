@@ -38,6 +38,8 @@ spec:
                 secretKeyRef:
                   name: langfuse-dashboard
                   key: secret-key
+            - name: STARTER_PROMPT_PREFIXES
+              value: starter/,mubof-welcome-starters-
           readinessProbe:
             httpGet:
               path: /_stcore/health

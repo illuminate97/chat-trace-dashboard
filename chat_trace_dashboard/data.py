@@ -1,18 +1,30 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any, Callable, TypeVar
+from urllib.parse import urljoin
 
 import streamlit as st
 from langfuse import get_client
 from langfuse.api.core.api_error import ApiError
 from langfuse.api.prompts.types.chat_message import ChatMessage
 from langfuse.api.prompts.types.create_chat_prompt_request import CreateChatPromptRequest
+from langfuse.api.prompts.types.create_chat_prompt_type import CreateChatPromptType
 
 from .transforms import normalize_observation, normalize_session, normalize_trace
 
 PAGE_SIZE = 50
 MAX_SESSIONS = 500
+STARTER_PROMPT_PREFIX = "starter/"
+STARTER_PROMPT_PREFIX_ENV = "STARTER_PROMPT_PREFIX"
+STARTER_PROMPT_PREFIXES_ENV = "STARTER_PROMPT_PREFIXES"
+DEFAULT_STARTER_PROMPT_PREFIXES = (
+    STARTER_PROMPT_PREFIX,
+    "mubof-welcome-starters-",
+)
+DEFAULT_LANGFUSE_HOST = "https://cloud.langfuse.com"
+STARTER_LABEL_PATTERN = re.compile(r"[^a-z0-9._-]+")
 EMPTY_PAYLOAD: dict[str, list[dict[str, Any]]] = {
     "sessions": [],
     "traces": [],
@@ -48,8 +60,13 @@ def _sdk_call(operation: Callable[[], T]) -> T:
 def _friendly_error(exc: Exception) -> LangfuseApiError:
     message = str(exc).strip()
     lowered = message.lower()
-    if "401" in lowered or "403" in lowered or "unauthorized" in lowered:
+    status_code = getattr(exc, "status_code", None)
+    if status_code == 401 or "unauthorized" in lowered:
         return LangfuseApiError("Langfuse rejected the configured API keys.")
+    if status_code == 403 or "forbidden" in lowered:
+        return LangfuseApiError(
+            "Langfuse denied access to this endpoint. Check the API key permissions for this project."
+        )
     if message:
         return LangfuseApiError(f"Could not load data from Langfuse: {message}")
     return LangfuseApiError("Could not load data from Langfuse.")
@@ -107,6 +124,24 @@ def get_trace(trace_id: str) -> dict[str, Any]:
     return trace
 
 
+def langfuse_trace_url(trace: dict[str, Any]) -> str:
+    html_path = str(trace.get("html_path") or "").strip()
+    project_id = str(trace.get("project_id") or "").strip()
+    trace_id = str(trace.get("id") or "").strip()
+    host = (
+        os.getenv("LANGFUSE_HOST")
+        or os.getenv("LANGFUSE_BASE_URL")
+        or DEFAULT_LANGFUSE_HOST
+    ).strip()
+    if html_path.startswith(("http://", "https://")):
+        return html_path
+    if not html_path and project_id and trace_id:
+        html_path = f"/project/{project_id}/traces/{trace_id}"
+    if not html_path:
+        return ""
+    return urljoin(host.rstrip("/") + "/", html_path.lstrip("/"))
+
+
 @st.cache_data(ttl=60, show_spinner=False)
 def fetch_langfuse_data() -> dict[str, list[dict[str, Any]]]:
     sessions = list_sessions()
@@ -121,10 +156,41 @@ def fetch_langfuse_data() -> dict[str, list[dict[str, Any]]]:
     return {"sessions": sessions, "traces": traces, "observations": observations}
 
 
-def list_starter_prompts() -> list[dict[str, Any]]:
+def configured_starter_prompt_prefixes() -> list[str]:
+    raw_prefixes = os.getenv(STARTER_PROMPT_PREFIXES_ENV)
+    if raw_prefixes:
+        prefixes = raw_prefixes.split(",")
+    else:
+        prefixes = [
+            os.getenv(STARTER_PROMPT_PREFIX_ENV, STARTER_PROMPT_PREFIX),
+            *DEFAULT_STARTER_PROMPT_PREFIXES[1:],
+        ]
+
+    normalized: list[str] = []
+    for prefix in prefixes:
+        clean_prefix = normalize_starter_prompt_prefix(prefix)
+        if clean_prefix and clean_prefix not in normalized:
+            normalized.append(clean_prefix)
+    return normalized or [STARTER_PROMPT_PREFIX]
+
+
+def normalize_starter_prompt_prefix(prefix: str) -> str:
+    return prefix.strip()
+
+
+def matching_starter_prompt_prefix(name: str, prefixes: list[str] | None = None) -> str:
+    candidates = prefixes or configured_starter_prompt_prefixes()
+    for prefix in sorted(candidates, key=len, reverse=True):
+        if name.startswith(prefix):
+            return prefix
+    return STARTER_PROMPT_PREFIX
+
+
+def list_starter_prompts(prefix: str | None = None) -> list[dict[str, Any]]:
     client = _client()
     items: list[dict[str, Any]] = []
     page = 1
+    prefixes = [normalize_starter_prompt_prefix(prefix)] if prefix else configured_starter_prompt_prefixes()
     while True:
         response = _sdk_call(
             lambda page=page: client.api.prompts.list(page=page, limit=PAGE_SIZE)
@@ -137,7 +203,7 @@ def list_starter_prompts() -> list[dict[str, Any]]:
     return [
         normalize_prompt(item)
         for item in items
-        if str(item.get("name", "")).startswith("starter/")
+        if any(str(item.get("name", "")).startswith(prefix) for prefix in prefixes)
     ]
 
 
@@ -151,15 +217,23 @@ def create_chat_prompt(name: str, content: str) -> dict[str, Any]:
     client = _client()
     request = CreateChatPromptRequest(
         name=name,
-        type="chat",
+        type=CreateChatPromptType.CHAT,
         prompt=[ChatMessage(role="user", content=content)],
     )
     response = _sdk_call(lambda: client.api.prompts.create(request=request))
+    clear_prompt_cache()
     return normalize_prompt(_model_dump(response))
+
+
+def starter_prompt_name(label: str, prefix: str | None = None) -> str:
+    slug = STARTER_LABEL_PATTERN.sub("-", label.strip().lower()).strip("-._")
+    clean_prefix = normalize_starter_prompt_prefix(prefix or STARTER_PROMPT_PREFIX)
+    return f"{clean_prefix}{slug}" if slug else clean_prefix
 
 
 def normalize_prompt(item: dict[str, Any]) -> dict[str, Any]:
     name = str(item.get("name") or "")
+    prefix = matching_starter_prompt_prefix(name)
     prompt = item.get("prompt", [])
     content = ""
     if isinstance(prompt, list) and prompt:
@@ -168,7 +242,8 @@ def normalize_prompt(item: dict[str, Any]) -> dict[str, Any]:
             content = str(first.get("content") or "")
     return {
         "name": name,
-        "label": name.removeprefix("starter/"),
+        "label": name.removeprefix(prefix),
+        "prefix": prefix,
         "version": item.get("version"),
         "prompt": content,
         "created_at": item.get("createdAt") or item.get("created_at"),
@@ -182,3 +257,10 @@ def clear_data_cache() -> None:
     get_session.clear()
     get_trace.clear()
     fetch_langfuse_data.clear()
+    clear_prompt_cache()
+
+
+def clear_prompt_cache() -> None:
+    # Prompts are not cached here yet, but create/update flows should have a
+    # single invalidation point if Streamlit caching is added later.
+    return None
