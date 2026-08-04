@@ -49,9 +49,6 @@ THEMES: dict[str, dict[str, str]] = {
         "bg-tint": "rgba(37, 99, 235, .07)",
         "sidebar-bg": "#ffffff",
         "sidebar-border": "rgba(15, 23, 42, .08)",
-        "user-bubble-bg": "rgba(37, 99, 235, .08)",
-        "user-bubble-border": "rgba(37, 99, 235, .28)",
-        "system-bubble-bg": "rgba(124, 58, 237, .08)",
         "pill-bg": "rgba(37, 99, 235, .08)",
         "pill-color": "#1d4ed8",
         "trace-number-bg": "rgba(37, 99, 235, .08)",
@@ -69,9 +66,6 @@ THEMES: dict[str, dict[str, str]] = {
         "bg-tint": "rgba(59, 130, 246, .13)",
         "sidebar-bg": "rgba(15, 23, 42, .96)",
         "sidebar-border": "transparent",
-        "user-bubble-bg": "rgba(59, 130, 246, .16)",
-        "user-bubble-border": "rgba(96, 165, 250, .34)",
-        "system-bubble-bg": "rgba(167, 139, 250, .12)",
         "pill-bg": "rgba(59, 130, 246, .12)",
         "pill-color": "#bfdbfe",
         "trace-number-bg": "rgba(96, 165, 250, .14)",
@@ -112,21 +106,55 @@ def inject_css(mode: str) -> None:
           background: {theme["sidebar-bg"]};
           border-right: 1px solid {theme["sidebar-border"]};
         }}
-        [data-testid="stSidebar"] [data-testid="stHeading"],
-        [data-testid="stSidebar"] [data-testid="stSidebarNavLink"],
-        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {{
+        [data-testid="stHeader"] {{
+          background: {theme["bg-base"]};
+        }}
+        [data-testid="stHeading"],
+        [data-testid="stSidebarNavLink"],
+        [data-testid="stMarkdownContainer"],
+        [data-testid="stMetricValue"] {{
           color: var(--text) !important;
         }}
-        [data-testid="stSidebar"] [data-testid="stBaseButton-secondary"] [data-testid="stMarkdownContainer"],
-        [data-testid="stSidebar"] [data-testid^="stBaseButton-segmented_control"] [data-testid="stMarkdownContainer"] {{
+        [data-testid^="stBaseButton-segmented_control"] [data-testid="stMarkdownContainer"] {{
           color: inherit !important;
         }}
-        [data-testid="stMetric"], .surface, .trace-card, .step-row {{
+        [data-testid="stBaseButton-secondary"],
+        [data-testid="stBaseLinkButton-secondary"] {{
+          background: var(--panel) !important;
+          border-color: var(--border) !important;
+          color: var(--text) !important;
+        }}
+        [data-baseweb="select"] > div {{
+          background: var(--panel) !important;
+          border-color: var(--border) !important;
+        }}
+        [data-baseweb="select"],
+        [data-baseweb="select"] div {{
+          color: var(--text) !important;
+        }}
+        [data-testid="stSelectboxVirtualDropdown"] {{
+          background: var(--panel) !important;
+        }}
+        [data-testid="stSelectboxVirtualDropdown"] [role="option"] {{
+          color: var(--text) !important;
+        }}
+        [data-testid="stChatMessage"] {{
+          background: var(--panel-soft) !important;
+        }}
+        [data-testid="stSidebarCollapseButton"] {{
+          color: var(--text) !important;
+        }}
+        code {{
+          background: var(--panel-soft) !important;
+          color: var(--accent) !important;
+        }}
+        [data-testid="stMetric"] {{
           background: var(--panel);
           border: 1px solid var(--border);
           border-radius: 12px;
+          padding: 1rem 1.1rem;
+          min-height: 106px;
         }}
-        [data-testid="stMetric"] {{ padding: 1rem 1.1rem; min-height: 106px; }}
         [data-testid="stMetricLabel"] {{ color: var(--muted); }}
         .scope-label {{
           color: var(--accent);
@@ -138,7 +166,7 @@ def inject_css(mode: str) -> None:
         }}
         .section-heading {{ margin: 1.6rem 0 .8rem; }}
         .section-heading h3 {{ margin: 0; font-size: 1.15rem; }}
-        .section-heading p, .muted {{ color: var(--muted); font-size: .86rem; margin: .25rem 0 0; }}
+        .section-heading p {{ color: var(--muted); font-size: .86rem; margin: .25rem 0 0; }}
         .status-pill, .badge {{
           border: 1px solid var(--border);
           border-radius: 999px;
@@ -156,14 +184,6 @@ def inject_css(mode: str) -> None:
           border-radius: 12px;
           padding: .55rem;
         }}
-        .trace-card {{
-          align-items: flex-start;
-          display: flex;
-          justify-content: space-between;
-          gap: 1rem;
-          margin: .6rem 0 1rem;
-          padding: .9rem 1rem;
-        }}
         .trace-number {{
           background: {theme["trace-number-bg"]};
           border: 1px solid {theme["trace-number-border"]};
@@ -174,52 +194,8 @@ def inject_css(mode: str) -> None:
           font-weight: 700;
           padding: .2rem .55rem;
         }}
-        .step-row {{
-          display: grid;
-          grid-template-columns: 4px minmax(0, 1fr);
-          gap: .85rem;
-          margin: .55rem 0;
-          overflow: hidden;
-          padding: .85rem 1rem .85rem 0;
-        }}
-        .rail {{ border-radius: 0 4px 4px 0; }}
-        .step-heading {{ align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; }}
-        .turn-label {{
-          color: var(--muted);
-          font-size: .72rem;
-          font-weight: 700;
-          letter-spacing: .06em;
-          margin: 1.25rem 0 .35rem;
-          text-transform: uppercase;
-        }}
-        .chat-row {{ display: flex; margin: .4rem 0; }}
-        .chat-row.user {{ justify-content: flex-end; }}
-        .chat-bubble {{
-          border: 1px solid var(--border);
-          border-radius: 14px;
-          max-width: 78%;
-          padding: .7rem .9rem;
-        }}
-        .chat-bubble.user {{
-          background: {theme["user-bubble-bg"]};
-          border-color: {theme["user-bubble-border"]};
-          border-bottom-right-radius: 4px;
-        }}
-        .chat-bubble.assistant {{ background: var(--panel); border-bottom-left-radius: 4px; }}
-        .chat-bubble.system {{ background: {theme["system-bubble-bg"]}; border-bottom-left-radius: 4px; }}
-        .chat-role {{
-          color: var(--muted);
-          font-size: .66rem;
-          font-weight: 700;
-          letter-spacing: .06em;
-          margin-bottom: .2rem;
-          text-transform: uppercase;
-        }}
-        .chat-content {{ line-height: 1.5; white-space: pre-wrap; word-break: break-word; }}
         @media (max-width: 800px) {{
           .block-container {{ padding-left: 1rem; padding-right: 1rem; }}
-          .chat-bubble {{ max-width: 92%; }}
-          .trace-card {{ align-items: flex-start; flex-direction: column; }}
         }}
         </style>
         """,

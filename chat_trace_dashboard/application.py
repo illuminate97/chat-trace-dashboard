@@ -210,10 +210,7 @@ def render_session_selector(sessions: list[dict[str, Any]]) -> str:
 
 
 def session_label(session: dict[str, Any]) -> str:
-    created = session.get("created_at")
-    date_label = session_date_label(created)
-    environment = session.get("environment") or "default"
-    return f"{date_label} | {environment} | {session['id'][:8]}"
+    return session_date_label(session.get("created_at"))
 
 
 def session_date_label(created: Any) -> str:
